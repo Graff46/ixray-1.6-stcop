@@ -16,6 +16,7 @@ public:
 	
 
 	void						applyForce					( float x, float y, float z )	{ physics_impl().applyForce( x, y, z ); }
+	void						setTorque					( Fvector& f )					{ physics_impl().setTorque( f ); }
 	cphysics_element_scripted*	get_Element					( LPCSTR bone_name )			;
 	cphysics_element_scripted*	get_Element					( u16 bone_id )					;
 	cphysics_element_scripted*	get_ElementByStoreOrder		( u16 idx )						;
