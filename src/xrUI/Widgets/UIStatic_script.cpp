@@ -65,8 +65,10 @@ void CUIStatic::script_register(lua_State *L)
         .def("SetTextAlign",		&CUIStatic::SetTextAlign_script)
         .def("GetTextAlign",		&CUIStatic::GetTextAlign_script)
 
-        .def("SetHeading",			&CUIStatic::SetHeading)
+        //.def("SetHeading",			&CUIStatic::SetHeading)
+        .def("SetHeading",			+[](CUIStatic* self, float f) { self->EnableHeading(true); self->SetHeading(f); })
         .def("GetHeading",			&CUIStatic::GetHeading)
+        .def("SetHeadingPivot",		&CUIStatic::SetHeadingPivot)
 
         .def("SetElipsis",			&CUIStatic::SetEllipsis),
 

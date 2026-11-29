@@ -74,6 +74,14 @@ const Fvector2 get_wnd_pos(CUIWindow* w)
 	return w->GetWndPos();
 }
 
+const Fvector2 get_wnd_global_pos(CUIWindow* w)
+{
+	Fvector2 f2{};
+	w->GetAbsolutePos(f2);
+
+	return f2;
+}
+
 Fvector2 GetCursorPosition_script()
 {
 	return GetUICursor().GetCursorPosition();
@@ -128,6 +136,7 @@ void CUIWindow::script_register(lua_State *L)
 		.def("SetWndPos",				(void (CUIWindow::*)(Fvector2)) &CUIWindow::SetWndPos_script)
 		.def("SetWndSize",				(void (CUIWindow::*)(Fvector2)) &CUIWindow::SetWndSize_script)
 		.def("GetWndPos",				&get_wnd_pos)
+		.def("GetWndGlobalPos",			&get_wnd_global_pos)
 		.def("GetWidth",				&CUIWindow::GetWidth)
 		.def("SetWidth",				&CUIWindow::SetWidth)
 		.def("GetHeight",				&CUIWindow::GetHeight)
