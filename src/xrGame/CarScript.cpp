@@ -36,6 +36,7 @@ void CCar::script_register(lua_State *L)
 		.def("ExplodeTime",		&CCar::ExplodeTime)
 		.def("CarExplode",		&CCar::CarExplode)
 		.def("actor_owner",		&CCar::OwnerActor)
+		.def("IsEngineOn",		+[](CCar* car){return car->b_engine_on;})
 			
 		// FX: [AIW]
 		.def("add_fuel",			&CCar::AddFuel)
