@@ -52,6 +52,7 @@
 #include "../xrServerEntities/restriction_space.h"
 #include "../xrEngine/GameMtlLib.h"
 #include "material_manager.h"
+#include "../xrEngine/FDemoPlay.h"
 
 using namespace luabind;
 
@@ -1490,6 +1491,18 @@ LPCSTR GetActorMaterialPairName()
 	}
 }
 
+static int runDemoPlay(LPCSTR name, bool loops = false)
+{
+	string_path fn;
+	xr_strconcat(fn, name, ".xrdemo");
+	FS.update_path(fn, "$game_anims$", fn);
+
+	CDemoPlay* anm = new CDemoPlay(fn, 1.0f, loops);
+	g_pGameLevel->Cameras().AddCamEffector(anm);
+
+	return anm->getLen();
+}
+
 #pragma optimize("s",on)
 void CLevel::script_register(lua_State *L)
 {
@@ -1660,7 +1673,9 @@ void CLevel::script_register(lua_State *L)
 		// new for fmp
 		def("get_object_by_client", &get_object_by_client),
 		def("get_local_player_id", &get_local_player_id),
-		def("get_g_actor_id", &get_g_actor_id)
+		def("get_g_actor_id", &get_g_actor_id),
+		// Graff46
+		def("run_demo_play", &runDemoPlay)
 	],
 	
 	module(L,"nearest")
@@ -1811,6 +1826,8 @@ void CLevel::script_register(lua_State *L)
 			def("translate_string",		&translate_string),
 			def("reload_language", &ReloadLanguage),
 			def("world2ui", &World2Ui),
-			def("jump_level", &jump_level)
+			def("jump_level", &jump_level),
+			def("monster_global_ignore", +[](bool cond){Game().GetSetMonsterGlobalIgnore(cond);}),
+			def("monster_global_ignore", +[](){return Game().GetSetMonsterGlobalIgnore();})
 	];
 }

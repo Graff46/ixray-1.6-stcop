@@ -36,6 +36,7 @@ public:
 
 						CDemoPlay	(const char *name, float ms, u32 cycles, float life_time=60*60*1000);
 	virtual				~CDemoPlay	();
+	int					getLen() {return m_count * round(fSpeed);};
 };
 
 #endif // !defined(AFX_FDEMOPLAY_H__9B07E6E0_FC3C_11D3_B4E3_4854E82A090D__INCLUDED_)

@@ -79,6 +79,13 @@ bool CEnemyManager::useful					(const CEntityAlive *entity_alive) const
 		return				(false);
 
 	if	(
+			(Game().GetSetMonsterGlobalIgnore()) &&
+			((const_cast<CEntityAlive*>(entity_alive)->cast_stalker() && m_object->cast_base_monster()) ||
+			(const_cast<CEntityAlive*>(entity_alive)->cast_base_monster() && m_object->cast_stalker()))
+		)
+		return false;
+
+	if	(
 			m_object->human_being() &&
 			!entity_alive->human_being() &&
 			!expedient(entity_alive) &&

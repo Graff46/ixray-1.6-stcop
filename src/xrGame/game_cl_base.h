@@ -41,6 +41,7 @@ public:
 	WeaponUsageStatistic				*m_WeaponUsageStatistic;
 private:
 				void				switch_Phase			(u32 new_phase)		{inherited::switch_Phase(new_phase);};
+				bool				monsterGlobalIgnore		{false};
 protected:
 
 	virtual		void				OnSwitchPhase			(u32 old_phase, u32 new_phase);	
@@ -120,4 +121,6 @@ public:
 	virtual		bool				IsPlayerInTeam			(game_PlayerState* ps, ETeam team) {return ps->team == team;};
 	virtual		void				OnConnected				();
 	virtual		void				OnScreenResolutionChanged() {};
+	bool							GetSetMonsterGlobalIgnore(bool cond) {return monsterGlobalIgnore = cond;};
+	bool							GetSetMonsterGlobalIgnore() {return monsterGlobalIgnore;};
 };
