@@ -24,6 +24,7 @@ public:
 	void	ReleaseFixed		()								{ physics_impl().ReleaseFixed(); }
 	bool	isFixed				()								{ return physics_impl().isFixed(); }
 	void	GetGlobalTransformDynamic(Fmatrix* m)		const	{ physics_impl().GetGlobalTransformDynamic( m ); }
+	void	setTorque			( Fvector& torque )				{ physics_impl().setTorque( torque ); }
 
 	DECLARE_SCRIPT_REGISTER_FUNCTION
 };

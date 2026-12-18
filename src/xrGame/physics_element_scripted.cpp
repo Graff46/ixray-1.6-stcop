@@ -28,5 +28,6 @@ void cphysics_element_scripted::script_register(lua_State *L)
 			.def("release_fixed",				&cphysics_element_scripted::ReleaseFixed)
 			.def("is_fixed",					&cphysics_element_scripted::isFixed)
 			.def("global_transform",			&global_transform)
+			.def("setTorque",					&cphysics_element_scripted::setTorque)
 		];
 }
