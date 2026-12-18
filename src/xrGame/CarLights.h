@@ -6,13 +6,16 @@
 
 class CCarLights;
 class CCar;
+class CLAItem;
 
 struct SCarLight
 {
 	ref_light				light_render;
 	ref_glow				glow_render;
 	u16						bone_id;
-	CCarLights*				m_holder;				
+	CCarLights*				m_holder;
+	bool					always;
+	CLAItem*				lanim;
 			SCarLight		();
 			~SCarLight		();
 	void	Switch			();
@@ -44,6 +47,7 @@ public:
 			CCarLights			()								;
 			~CCarLights			()								;
 	bool	IsOn() const;
+	void	net_spawn			()								;
 protected:
 	struct SFindLightPredicate {
 		const SCarLight *m_light;

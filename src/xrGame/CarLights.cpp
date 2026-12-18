@@ -12,6 +12,7 @@
 //#include "PHWorld.h"
 //extern CPHWorld*	ph_world;
 #include "../xrPhysics/IPHWorld.h"
+#include "../xrEngine/LightAnimLibrary.h"
 
 SCarLight::SCarLight()
 {
@@ -66,7 +67,9 @@ void SCarLight::ParseDefinitions(LPCSTR section)
 	light_render->set_active(false);
 	pKinematics->LL_SetBoneVisible(bone_id,FALSE,TRUE);
 
-	//lanim					= LALib.FindItem(ini->r_string(section,"animator"));
+	always = READ_IF_EXISTS(ini, r_bool, section, "always", false);
+
+	lanim = ini->line_exist(section,"animator") ? LALib.FindItem(ini->r_string(section,"animator")) : nullptr;
 	
 }
 
@@ -99,7 +102,7 @@ void SCarLight::TurnOn()
 void SCarLight::TurnOff()
 {
 	VERIFY(!physics_world()->Processing());
-	if(!isOn()) return;
+	if(always || !isOn()) return;
  	glow_render ->set_active(false);
 	light_render->set_active(false);
 	smart_cast<IKinematics*>(m_holder->PCar()->Visual())->LL_SetBoneVisible(bone_id,FALSE,TRUE);
@@ -124,6 +127,15 @@ void SCarLight::Update()
 	glow_render->set_direction(M.k);
 	glow_render->set_position	(M.c);
 	light_render->set_position	(M.c);
+
+	if (lanim)
+	{
+		int frame;
+		u32 clr					= lanim->CalculateBGR(Device.fTimeGlobal,frame); // возвращает в формате BGR
+		Fcolor					fclr = {(float)color_get_B(clr) / 255.f, (float)color_get_G(clr) / 255.f, (float)color_get_R(clr) / 255.f, 1.0f};
+		light_render->set_color	(fclr);
+		glow_render->set_color	(fclr);
+	}
 }
 
 CCarLights::CCarLights()
@@ -210,4 +222,9 @@ bool CCarLights::IsOn() const
 		return false;
 
 	return m_lights[0]->isOn();
+}
+
+void CCarLights::net_spawn()
+{
+	for (SCarLight* l: m_lights) if (l->always) {Msg("TEST::%d", &l->bone_id); l->TurnOn(); };
 }

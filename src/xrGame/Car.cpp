@@ -198,6 +198,8 @@ BOOL CCar::net_Spawn(CSE_Abstract* DC)
 		}
 	}
 
+	m_lights.net_spawn();
+
 	return (CScriptEntity::net_Spawn(DC) && R);
 }
 
