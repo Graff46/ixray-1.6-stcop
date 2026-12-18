@@ -420,7 +420,7 @@ void CALifeUpdateManager::jump_to_level			(LPCSTR level_name) const
 	Level().Send						(net_packet,net_flags(TRUE));
 }
 
-void CALifeUpdateManager::teleport_object	(ALife::_OBJECT_ID id, GameGraph::_GRAPH_ID game_vertex_id, u32 level_vertex_id, const Fvector &position)
+void CALifeUpdateManager::teleport_object	(ALife::_OBJECT_ID id, GameGraph::_GRAPH_ID game_vertex_id, u32 level_vertex_id, const Fvector &position, const Fvector &angle)
 {
 	CSE_ALifeDynamicObject					*object = objects().object(id,true);
 	if (!object) {
@@ -447,6 +447,8 @@ void CALifeUpdateManager::teleport_object	(ALife::_OBJECT_ID id, GameGraph::_GRA
 	graph().change							(object,object->m_tGraphID,game_vertex_id);
 	object->m_tNodeID						= level_vertex_id;
 	object->o_Position						= position;
+	object->o_Angle							= angle;
+
 	CSE_ALifeMonsterAbstract				*monster_abstract = smart_cast<CSE_ALifeMonsterAbstract*>(object);
 	if (monster_abstract)
 		monster_abstract->m_tNextGraphID	= object->m_tGraphID;
