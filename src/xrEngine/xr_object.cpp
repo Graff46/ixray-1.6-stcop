@@ -213,6 +213,8 @@ BOOL CObject::net_Spawn			(CSE_Abstract* data)
 
 	if (0==Visual() && pSettings->line_exist( cNameSect(), "visual" ) )
 		cNameVisual_set			(pSettings->r_string( cNameSect(), "visual" ) );
+	else if (pSettings->line_exist( cNameSect(), "g_visual" ))
+		cNameVisual_set			(pSettings->r_string( cNameSect(), "g_visual" ) );
 
 	if (0==collidable.model) 	{
 		if (pSettings->line_exist(cNameSect(),"cform")) {
