@@ -165,6 +165,9 @@ BOOL CCar::net_Spawn(CSE_Abstract* DC)
 	PKinematics(Visual())->CalculateBones_Invalidate();
 	PKinematics(Visual())->CalculateBones(TRUE);
 
+	//	Места пассажиров пересчитываются под новую модель/машину
+	ResetPassengerSeats();
+
 	CPHSkeleton::Spawn(e);
 	setEnabled(TRUE);
 	setVisible(TRUE);
@@ -233,6 +236,10 @@ void CCar::net_Destroy()
 	DBgClearPlots();
 #endif
 
+	//	НПС-пассажиры снимаются с машины до уничтожения её физики;
+	//	восстанавливать им физику не нужно - они уничтожаются вместе с уровнем.
+	ReleaseAllPassengers();
+
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	if (m_bone_steer != BI_NONE)
 	{
@@ -265,6 +272,7 @@ void CCar::net_Destroy()
 	m_breaking_wheels.clear();
 	m_doors.clear();
 	m_gear_ratious.clear();
+	ResetPassengerSeats();
 	m_car_sound->Destroy();
 	CPHUpdateObject::Deactivate();
 	CPHSkeleton::RespawnInit();
@@ -492,6 +500,9 @@ void CCar::VisualUpdate(float fov)
 
 	UpdateExhausts();
 	m_lights.Update();
+
+	//	НПС-пассажиры едут вместе с машиной
+	UpdatePassengers();
 }
 
 void CCar::renderable_Render()
@@ -832,6 +843,11 @@ void CCar::ApplyDamage(u16 level)
 void CCar::detach_Actor()
 {
 	if (!Owner()) return;
+
+	//	НПС-пассажиры покидают машину вместе с ГГ: без водителя они
+	//	не могут ехать и не должны оставаться в салоне.
+	DetachAllPassengers();
+
 	Owner()->setVisible(1);
 	CHolderCustom::detach_Actor();
 	PPhysicsShell()->remove_ObjectContactCallback(ActorObstacleCallback);
@@ -894,6 +910,10 @@ bool CCar::attach_Actor(CGameObject* actor)
 		CUICarPanel& Panel = CurrentGameUI()->UIMainIngameWnd->CarPanel();
 		Panel.Show(true);
 	}
+
+	//	Вместе с ГГ в машину садятся стоящие рядом "свои" НПС
+	BoardNearbyStalkers();
+
 	return true;
 }
 
@@ -2110,6 +2130,9 @@ void CCar::CarExplode()
 	m_damage_particles.Stop1(this);
 	m_damage_particles.Stop2(this);
 	b_exploded = true;
+
+	//	НПС-пассажиры покидают машину до разрушения её физики
+	DetachAllPassengers();
 
 	CExplosive::GenExplodeEvent(Position(), Fvector().set(0.f, 1.f, 0.f));
 

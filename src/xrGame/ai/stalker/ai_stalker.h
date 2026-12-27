@@ -102,6 +102,7 @@ class CWeaponShotEffector;
 struct SBoneProtections;
 class CDangerLocation;
 class CRestrictedObject;
+class CCar;
 
 class CAI_Stalker : 
 	public CCustomMonster, 
@@ -926,6 +927,36 @@ public:
 
 private:
 	ignored_touched_objects_type		m_ignored_touched_objects;
+
+public:
+	//////////////////////////////////////////////////////////////////////////
+	//	НПС-пассажир транспорта
+	//////////////////////////////////////////////////////////////////////////
+private:
+	CCar*								m_vehicle		= nullptr;	// машина, в которой сидит НПС
+	u16									m_vehicle_seat	= u16(-1);	// индекс места пассажира
+	Fmatrix								m_vehicle_xform;			// мировой трансформ места (машина * кость)
+
+public:
+	//	Посадка в машину на свободное место (или на конкретное место seat).
+	//	Отключает передвижение, анимации и физику персонажа, ставит НПС на место.
+	bool								attach_Vehicle	(CCar* car, u16 seat = u16(-1));
+	//	Высадка: возвращает НПС игровому миру (физика, передвижение, анимации).
+	void								detach_Vehicle	();
+	//	Только снять регистрацию на машине, без восстановления НПС
+	//	(используется при уничтожении самого НПС).
+	void								release_Vehicle	();
+	IC	bool							in_Vehicle		() const	{ return (m_vehicle != nullptr); }
+	IC	CCar*							vehicle			() const	{ return m_vehicle; }
+	IC	u16								vehicle_seat	() const	{ return m_vehicle_seat; }
+
+	//	Пересчитывает мировой трансформ места и переносит на него НПС
+	//	(вызывается и из UpdateCL НПС, и из обновления машины)
+	void								update_VehicleTransform	();
+
+private:
+	//	Синхронизирует XFORM/ориентацию с трансформом места
+	void								apply_VehicleTransform	();
 
 public:
 	DECLARE_SCRIPT_REGISTER_FUNCTION

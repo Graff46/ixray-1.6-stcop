@@ -37,6 +37,22 @@ void CCar::script_register(lua_State *L)
 		.def("CarExplode",		&CCar::CarExplode)
 		.def("actor_owner",		&CCar::OwnerActor)
 		.def("IsEngineOn",		+[](CCar* car){return car->b_engine_on;})
+
+		// НПС-пассажиры
+		.def("passenger_seats_count",		+[](CCar* car) { return car->PassengerSeatsCount(); })
+		.def("passenger_seat_occupied",		+[](CCar* car, u16 seat) { return car->PassengerSeatOccupied(seat); })
+		.def("first_free_passenger_seat",	+[](CCar* car)
+		{
+			u16 const seat = car->FirstFreePassengerSeat();
+			return (seat == u16(-1)) ? -1 : int(seat);
+		})
+		.def("board_nearby_stalkers",		+[](CCar* car) { return car->BoardNearbyStalkers(); })
+		.def("detach_all_passengers",		+[](CCar* car) { car->DetachAllPassengers(); })
+		.def("passenger",					+[](CCar* car, u16 seat) -> CScriptGameObject*
+			{
+				CGameObject* object = car->Passenger(seat);
+				return object ? object->lua_game_object() : nullptr;
+			})
 			
 		// FX: [AIW]
 		.def("add_fuel",			&CCar::AddFuel)

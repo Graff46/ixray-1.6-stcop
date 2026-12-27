@@ -167,3 +167,58 @@ This feature is optional. To activate it, add the following lines to the main ca
 name = "niva" ; Car name (Supports text sections)
 icon = ui_npc_monster_pseudodog ; car icon
 ```
+
+## NPC Passengers
+NPCs can ride in a car on passenger seats. While an NPC is seated, its AI
+locomotion, character physics and animations are disabled, and its position is
+recalculated every frame from the car transform
+(`car XFORM * seat transform`), the same way as for the actor.
+
+### Passenger seats
+Seats are defined in the **userdata** config of the model in the
+`car_definition` section:
+```ini
+; List of passenger seat bones
+passenger_places = seat_right, seat_back_left
+; Or a single seat
+passenger_place  = seat_right
+```
+If these keys are missing, the seat is derived automatically:
+1. the "mirror" bone of the driver place is searched (`driver_place = seat_left` → `seat_right`);
+2. otherwise the seat is built from the driver transform
+   (`driver_place` / `driver_position` + `driver_direction`) mirrored across
+   the lateral axis of the car (X).
+
+So every car gets a passenger seat even if its model has no dedicated
+passenger bones.
+
+### Boarding
+When the actor enters a car, friendly NPCs standing nearby (up to 8 meters)
+board it automatically. The behaviour can be turned off in
+`configs/engine_external.ltx`:
+```ini
+[gameplay]
+EnableNPCCarPassengers = true ; NPCs can ride on passenger seats
+```
+When the actor leaves the car (or the car explodes), the passengers get out
+next to it.
+
+### Script API
+```lua
+-- seat an NPC on the first free seat
+npc:attach_vehicle(car)
+-- seat an NPC on a specific seat (zero based index)
+npc:attach_vehicle_seat(car, 1)
+-- make an NPC leave the car
+npc:detach_vehicle()
+-- the car the NPC is sitting in (nil when not in a car)
+local veh = npc:get_attached_vehicle()
+
+-- passenger seat helpers of the car
+car:passenger_seats_count()          -- number of seats
+car:passenger_seat_occupied(0)       -- is the seat occupied
+car:first_free_passenger_seat()      -- index of a free seat or -1
+car:passenger(0)                     -- NPC on the seat or nil
+car:board_nearby_stalkers()          -- seat nearby friendly NPCs
+car:detach_all_passengers()          -- make all passengers leave
+```
