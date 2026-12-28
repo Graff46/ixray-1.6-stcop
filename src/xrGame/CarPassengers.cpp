@@ -171,7 +171,7 @@ bool CCar::GetDriverSeatTransform(Fmatrix& result)
 		ini->line_exist("car_definition", "driver_direction"))
 	{
 		Fvector direction = ini->r_fvector3("car_definition", "driver_direction");
-		if (direction.sqr_magnitude() < EPS_L)
+		if (direction.square_magnitude() < EPS_L)
 			return false;
 
 		direction.normalize();
@@ -376,11 +376,11 @@ Fvector CCar::PassengerExitPosition(u16 seat)
 	direction.y = 0.f;
 	direction.normalize_safe();
 
-	if (direction.sqr_magnitude() < EPS_L)
+	if (direction.square_magnitude() < EPS_L)
 		direction.set(XFORM().i);
 
 	result.set(seat_xform.c);
-	result.add(direction, 1.0f);
+	result.mad(direction, 1.0f);
 	return result;
 }
 
@@ -399,7 +399,7 @@ Fvector CCar::PassengerExitDirection(u16 seat)
 	direction.y = 0.f;
 	direction.normalize_safe();
 
-	if (direction.sqr_magnitude() < EPS_L)
+	if (direction.square_magnitude() < EPS_L)
 		direction.set(XFORM().i);
 
 	return direction;

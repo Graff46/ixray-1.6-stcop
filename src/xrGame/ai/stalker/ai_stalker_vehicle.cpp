@@ -154,7 +154,7 @@ void CAI_Stalker::detach_Vehicle()
 	direction.y = 0.f;
 	direction.normalize_safe();
 
-	float const yaw = (direction.sqr_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
+	float const yaw = (direction.square_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
 
 	XFORM().rotateY(yaw);
 	XFORM().c.set(exit_position);
@@ -217,7 +217,7 @@ void CAI_Stalker::apply_VehicleTransform()
 	direction.y = 0.f;
 	direction.normalize_safe();
 
-	float const yaw = (direction.sqr_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
+	float const yaw = (direction.square_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
 
 	//	Синхронизируем "сетевые"/АИ-ориентации, чтобы базовый UpdateCL и
 	//	повороты головы не пытались развернуть НПС относительно машины.
