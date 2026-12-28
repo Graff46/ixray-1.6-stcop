@@ -937,6 +937,15 @@ private:
 	u16									m_vehicle_seat	= u16(-1);	// индекс места пассажира
 	Fmatrix								m_vehicle_xform;			// мировой трансформ места (машина * кость)
 
+	//	Поза "сидит за рулём": матрицы костей (по индексу кости), скопированные
+	//	с ГГ. На эти кости назначен callback с overwrite, поэтому собственные
+	//	анимации НПС (стойка/шаги) на них не влияют и ноги не "дёргаются".
+	xr_vector<Fmatrix>					m_vehicle_pose_bones;
+	xr_vector<u16>						m_vehicle_pose_ids;			// кости НПС с нашим callback
+	xr_vector<u16>						m_vehicle_pose_source_ids;	// соответствующие кости ГГ
+	bool								m_vehicle_pose_pending	= false;	// поза ждёт, пока ГГ сядет
+	u32									m_vehicle_pose_time		= 0;		// время снятия позы
+
 public:
 	//	Посадка в машину на свободное место (или на конкретное место seat).
 	//	Отключает передвижение, анимации и физику персонажа, ставит НПС на место.
@@ -957,6 +966,16 @@ public:
 private:
 	//	Синхронизирует XFORM/ориентацию с трансформом места
 	void								apply_VehicleTransform	();
+
+	//	Поза "сидит за рулём" (копия позы ГГ): применить, обновлять каждый
+	//	кадр, снять (см. ai_stalker_vehicle.cpp).
+	void								vehicle_pose_apply		();
+	void								vehicle_pose_refresh	();
+	void								vehicle_pose_release	();
+	//	Снять позу с ГГ и назначить callback'и на кости НПС.
+	bool								vehicle_pose_capture	();
+	//	Резерв, если ГГ не в машине: проиграть steering_* из набора НПС.
+	void								vehicle_pose_fallback	();
 
 public:
 	DECLARE_SCRIPT_REGISTER_FUNCTION
