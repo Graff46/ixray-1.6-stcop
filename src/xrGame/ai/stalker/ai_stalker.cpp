@@ -1080,8 +1080,9 @@ void CAI_Stalker::Think()
 
 void CAI_Stalker::SelectAnimation(const Fvector &view, const Fvector &move, float speed)
 {
-	//	Пассажир сидит в машине без анимации: кадры анимации не обновляем,
-	//	поэтому модель остаётся в последней позе и не "шагает" в салоне.
+	//	Пассажир сидит в машине: кадры анимации не обновляем, позу держат
+	//	костные callback'и (см. vehicle_pose_* в ai_stalker_vehicle.cpp),
+	//	поэтому НПС не "шагает" в салоне.
 	if (in_Vehicle())
 		return;
 

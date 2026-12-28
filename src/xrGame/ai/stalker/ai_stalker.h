@@ -937,14 +937,12 @@ private:
 	u16									m_vehicle_seat	= u16(-1);	// индекс места пассажира
 	Fmatrix								m_vehicle_xform;			// мировой трансформ места (машина * кость)
 
-	//	Поза "сидит за рулём": матрицы костей (по индексу кости), скопированные
-	//	с ГГ. На эти кости назначен callback с overwrite, поэтому собственные
-	//	анимации НПС (стойка/шаги) на них не влияют и ноги не "дёргаются".
-	xr_vector<Fmatrix>					m_vehicle_pose_bones;
+	//	Поза "сидит за рулём" - один раз снятая с ГГ поза, которая держится на
+	//	костях НПС костными callback'ами с overwrite (анимации НПС на эти кости
+	//	не влияют).
+	xr_vector<Fmatrix>					m_vehicle_pose_bones;		// поза (по индексу кости)
 	xr_vector<u16>						m_vehicle_pose_ids;			// кости НПС с нашим callback
-	xr_vector<u16>						m_vehicle_pose_source_ids;	// соответствующие кости ГГ
-	bool								m_vehicle_pose_pending	= false;	// поза ждёт, пока ГГ сядет
-	u32									m_vehicle_pose_time		= 0;		// время снятия позы
+	u32									m_vehicle_pose_capture	= 0;		// 0 - не ждём; иначе время снятия позы
 
 public:
 	//	Посадка в машину на свободное место (или на конкретное место seat).
@@ -967,14 +965,19 @@ private:
 	//	Синхронизирует XFORM/ориентацию с трансформом места
 	void								apply_VehicleTransform	();
 
-	//	Поза "сидит за рулём" (копия позы ГГ): применить, обновлять каждый
-	//	кадр, снять (см. ai_stalker_vehicle.cpp).
+	//	Синхронизирует "сетевые"/АИ-ориентации НПС (yaw модели).
+	void								sync_VehicleOrientation	(float yaw);
+
+	//	Поза "сидит за рулём" (см. ai_stalker_vehicle.cpp):
+	//	apply - запланировать снятие позы при посадке,
+	//	update - снять позу, когда ГГ сядет за руль (вызывается каждый кадр),
+	//	capture - один раз скопировать позу ГГ на кости НПС,
+	//	release - снять callback'и и вернуть НПС обычные анимации,
+	//	fallback - резерв, если ГГ не в машине: проиграть steering_* у НПС.
 	void								vehicle_pose_apply		();
-	void								vehicle_pose_refresh	();
-	void								vehicle_pose_release	();
-	//	Снять позу с ГГ и назначить callback'и на кости НПС.
+	void								vehicle_pose_update	();
 	bool								vehicle_pose_capture	();
-	//	Резерв, если ГГ не в машине: проиграть steering_* из набора НПС.
+	void								vehicle_pose_release	();
 	void								vehicle_pose_fallback	();
 
 public:

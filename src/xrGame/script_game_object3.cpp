@@ -155,7 +155,8 @@ void CScriptGameObject::AttachVehicle(CScriptGameObject* veh, bool bForce)
 		CCar* car = veh ? veh->object().cast_car() : nullptr;
 		if (car != nullptr)
 		{
-			stalker->attach_Vehicle(car);
+			if (!stalker->attach_Vehicle(car))
+				ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot attach stalker to the vehicle (no free seat or NPC passengers are disabled)!");
 		}
 		else
 		{

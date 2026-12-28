@@ -226,18 +226,20 @@ car:detach_all_passengers()          -- make all passengers leave
 ### NPC pose inside the vehicle
 The actor sits in the `steering_torso_idle` / `steering_legs_idle` pose, but
 those motions exist only in the actor's animation set - NPC models do not have
-them. So the pose is not played but **copied**: every stalker model shares the
-same skeleton (`bip01_*`), and the actor's pose is transferred to the NPC bones
-each frame through bone callbacks with the `overwrite` flag. The NPC's own
-animations no longer affect those bones, therefore:
+them. So the pose is not played but **copied once**: every stalker model shares
+the same skeleton (`bip01_*`), and the actor's pose is transferred to the NPC
+bones through bone callbacks with the `overwrite` flag. The NPC's own animations
+no longer affect those bones, therefore:
 
 * the NPC sits exactly like the actor behind the wheel (hands on the wheel,
   legs bent);
 * the legs no longer twitch while the car is moving;
-* the NPC "breathes" and repeats the actor's motion while he is driving.
+* the pose is static - the NPC simply sits and does **not** repeat the wheel
+  rotation when the actor steers.
 
 If the actor is not in the vehicle (the NPC was boarded by a script), there is
 no pose to copy - the engine then tries to play `steering_legs_idle` /
 `steering_torso_idle` from the NPC's own animation set, and if they are missing
-the NPC keeps its normal pose. On exit the bone callbacks are removed and the
-NPC returns to its normal animations.
+the NPC keeps its normal pose. If the actor boards later, the pose is still
+copied from him. On exit the bone callbacks are removed and the NPC returns to
+its normal animations.

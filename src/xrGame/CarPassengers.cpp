@@ -47,6 +47,22 @@ namespace
 		xr_strcpy(result, sizeof(string64), name.c_str());
 		return true;
 	}
+
+	//	Направление "от машины наружу" (по горизонтали): от центра машины
+	//	к точке. Если точка совпала с центром - берём fallback.
+	Fvector OutwardDirection(const Fvector& center, const Fvector& point, const Fvector& fallback)
+	{
+		Fvector result;
+		result.sub(point, center);
+		result.y = 0.f;
+
+		if (result.square_magnitude() <= EPS_L)
+			result.set(fallback);
+		else
+			result.normalize_safe();
+
+		return result;
+	}
 };
 
 void CCar::ResetPassengerSeats()
@@ -371,16 +387,8 @@ Fvector CCar::PassengerExitPosition(u16 seat)
 		return result;
 
 	//	Дверей нет – отходим в сторону от центра машины
-	Fvector direction;
-	direction.sub(seat_xform.c, XFORM().c);
-	direction.y = 0.f;
-	direction.normalize_safe();
-
-	if (direction.square_magnitude() < EPS_L)
-		direction.set(XFORM().i);
-
 	result.set(seat_xform.c);
-	result.mad(direction, 1.0f);
+	result.mad(OutwardDirection(XFORM().c, seat_xform.c, XFORM().i), 1.0f);
 	return result;
 }
 
@@ -394,15 +402,7 @@ Fvector CCar::PassengerExitDirection(u16 seat)
 	else
 		seat_xform.set(XFORM());
 
-	Fvector direction;
-	direction.sub(seat_xform.c, XFORM().c);
-	direction.y = 0.f;
-	direction.normalize_safe();
-
-	if (direction.square_magnitude() < EPS_L)
-		direction.set(XFORM().i);
-
-	return direction;
+	return OutwardDirection(XFORM().c, seat_xform.c, XFORM().i);
 }
 
 void CCar::UpdatePassengers()
@@ -436,8 +436,9 @@ bool CCar::BoardNearbyStalkers()
 		return false;
 
 	//	Радиус, в котором пешие НПС считаются "рядом с машиной"
-	float const	board_distance	= 8.f;
-	bool		boarded			= false;
+	float const		board_distance	= 8.f;
+	CEntityAlive* const	actor			= Actor();
+	bool				boarded			= false;
 
 	for (u32 i = 0; i < Level().Objects.o_count(); ++i)
 	{
@@ -445,7 +446,7 @@ bool CCar::BoardNearbyStalkers()
 		if (!stalker)
 			continue;
 
-		if (!stalker->g_Alive() || stalker->wounded())
+		if (stalker->getDestroy() || !stalker->g_Alive() || stalker->wounded())
 			continue;
 
 		if (stalker->in_Vehicle())
@@ -455,7 +456,7 @@ bool CCar::BoardNearbyStalkers()
 			continue;
 
 		//	в машину садятся только "свои"
-		if (stalker->is_relation_enemy(Actor()))
+		if (actor && stalker->is_relation_enemy(actor))
 			continue;
 
 		if (!stalker->attach_Vehicle(this))

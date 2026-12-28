@@ -6,7 +6,8 @@
 //		- отключает ИИ-передвижение (movement().enable_movement(false));
 //		- уничтожает физический character (НПС перестаёт сталкиваться с миром);
 //		- отключает анимации (анимации не обновляются, костные колбэки снимаются);
-//		- ставит НПС на место пассажира так же, как ГГ: XFORM_машины * трансформ места.
+//		- ставит НПС на место пассажира так же, как ГГ: XFORM_машины * трансформ места;
+//		- снимает с ГГ позу "сидит за рулём" и держит её на костях НПС.
 //
 //	Высадка (detach_Vehicle):
 //		- возвращает физический character и ставит НПС в точку выхода;
@@ -30,13 +31,39 @@
 #include "../../Inventory.h"
 #include "../../Level.h"
 #include "../../Actor.h"
+#include "../../../xrCore/EngineExternal.h"
 
 #include "../../../Include/xrRender/Kinematics.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 
+namespace
+{
+	//	Yaw модели по направлению "вперёд" (без наклона).
+	float direction_yaw(const Fvector& direction, float fallback)
+	{
+		Fvector flat;
+		flat.set(direction);
+		flat.y = 0.f;
+
+		if (flat.square_magnitude() <= EPS_L)
+			return fallback;
+
+		flat.normalize_safe();
+		return atan2f(flat.x, flat.z);
+	}
+}
+
 bool CAI_Stalker::attach_Vehicle(CCar* car, u16 seat)
 {
 	if (!car)
+		return false;
+
+	//	НПС-пассажиры отключаются в engine_external.ltx ([gameplay])
+	if (EngineExternal()[EEngineExternalGame::EnableNPCCarPassengers] == false)
+		return false;
+
+	//	В сетевой игре пассажиры не синхронизируются
+	if (!IsGameTypeSingle())
 		return false;
 
 	if (m_vehicle)
@@ -158,36 +185,20 @@ void CAI_Stalker::detach_Vehicle()
 		}
 	}
 
-	//	2. Ориентация: разворачиваем НПС по направлению выхода
-	Fvector direction;
-	direction.set(exit_direction);
-	direction.y = 0.f;
-	direction.normalize_safe();
+	//	2. Ориентация: разворачиваем НПС по направлению выхода. Трансформ
+	//	собираем с нуля, чтобы с НПС не остались крен/тангаж машины.
+	float const yaw = direction_yaw(exit_direction, NET_Last.o_model);
 
-	float const yaw = (direction.square_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
-
+	XFORM().identity();
 	XFORM().rotateY(yaw);
 	XFORM().c.set(exit_position);
 
 	NET_Last.p_pos.set(exit_position);
-	NET_Last.o_model = yaw;
-	NET_Last.o_torso.yaw = yaw;
-	NET_Last.o_torso.pitch = 0.f;
+	sync_VehicleOrientation(yaw);
 
-	movement().m_body.current.yaw = yaw;
-	movement().m_body.target.yaw = yaw;
-	movement().m_body.current.pitch = 0.f;
-	movement().m_body.target.pitch = 0.f;
-
-	movement().m_head.current.yaw = yaw;
-	movement().m_head.target.yaw = yaw;
-	movement().m_head.current.pitch = 0.f;
-	movement().m_head.target.pitch = 0.f;
-
-	//	3. Ставим физический character в точку выхода
+	//	3. Останавливаем character в точке выхода (позиция уже задана выше)
 	if (movement_control && movement_control->CharacterExist())
 	{
-		movement_control->SetPosition	(exit_position);
 		movement_control->SetVelocity	(Fvector().set(0.f, 0.f, 0.f));
 		movement_control->EnableCharacter();
 	}
@@ -226,50 +237,50 @@ void CAI_Stalker::apply_VehicleTransform()
 
 	XFORM().set(m_vehicle_xform);
 
-	Fvector direction;
-	direction.set(m_vehicle_xform.k);
-	direction.y = 0.f;
-	direction.normalize_safe();
-
-	float const yaw = (direction.square_magnitude() > EPS_L) ? atan2f(direction.x, direction.z) : NET_Last.o_model;
-
-	//	Синхронизируем "сетевые"/АИ-ориентации, чтобы базовый UpdateCL и
-	//	повороты головы не пытались развернуть НПС относительно машины.
 	NET_Last.p_pos.set(m_vehicle_xform.c);
-	NET_Last.o_model = yaw;
-	NET_Last.o_torso.yaw = yaw;
-	NET_Last.o_torso.pitch = 0.f;
+	sync_VehicleOrientation(direction_yaw(m_vehicle_xform.k, NET_Last.o_model));
 
-	movement().m_body.current.yaw = yaw;
-	movement().m_body.target.yaw = yaw;
-	movement().m_body.current.pitch = 0.f;
-	movement().m_body.target.pitch = 0.f;
-
-	movement().m_head.current.yaw = yaw;
-	movement().m_head.target.yaw = yaw;
-	movement().m_head.current.pitch = 0.f;
-	movement().m_head.target.pitch = 0.f;
-
-	//	Поза сидя копируется с ГГ каждый кадр - НПС "дышит" и повторяет
-	//	движения рук на руле вместе с ним.
-	vehicle_pose_refresh();
+	//	Поза сидя снимается один раз (когда ГГ сядет за руль).
+	vehicle_pose_update();
 }
 
+void CAI_Stalker::sync_VehicleOrientation(float yaw)
+{
+	//	Синхронизируем "сетевые"/АИ-ориентации, чтобы базовый UpdateCL и
+	//	повороты головы не пытались развернуть НПС относительно машины.
+	NET_Last.o_model		= yaw;
+	NET_Last.o_torso.yaw	= yaw;
+	NET_Last.o_torso.pitch	= 0.f;
+
+	movement().m_body.current.yaw	= yaw;
+	movement().m_body.target.yaw	= yaw;
+	movement().m_body.current.pitch	= 0.f;
+	movement().m_body.target.pitch	= 0.f;
+
+	movement().m_head.current.yaw	= yaw;
+	movement().m_head.target.yaw	= yaw;
+	movement().m_head.current.pitch	= 0.f;
+	movement().m_head.target.pitch	= 0.f;
+}
 
 //////////////////////////////////////////////////////////////////////////
 //	Поза "сидит за рулём"
 //////////////////////////////////////////////////////////////////////////
-//	ГГ, сидя в машине, играет на двух партициях steering_torso_idle и
-//	steering_legs_idle (см. CActor::attach_Vehicle в ActorVehicle.cpp).
-//	Эти движения есть только в анимационном наборе модели ГГ
-//	(actors\stalker_hero\stalker_hero_1.ogf), у моделей НПС их нет, поэтому
-//	просто проиграть их НПС нельзя.
+//	ГГ, сидя в машине, играет steering_torso_idle и steering_legs_idle
+//	(см. CActor::attach_Vehicle в ActorVehicle.cpp). Эти движения есть только
+//	в наборе анимаций модели ГГ (actors\stalker_hero\stalker_hero_1.ogf), у
+//	моделей НПС их нет - проиграть их НПС нельзя.
 //
-//	Поэтому поза не проигрывается, а КОПИРУЕТСЯ: скелет у всех моделей
-//	сталкеров один и тот же (bip01_*), и матрицы костей в пространстве
-//	модели совпадают. Мы читаем позу ГГ и записываем её в кости НПС через
-//	callback с флагом overwrite - анимация НПС (стойка, шаги) на эти кости
-//	вообще не влияет, поэтому ноги не "дёргаются" при движении машины.
+//	Поэтому поза не проигрывается, а один раз КОПИРУЕТСЯ: скелет у всех
+//	моделей сталкеров один и тот же (bip01_*), поэтому матрицы костей в
+//	пространстве модели совпадают. Мы снимаем позу ГГ (он сидит в
+//	steering_*_idle) и записываем её в кости НПС через костные callback'и с
+//	флагом overwrite:
+//		- анимации самого НПС на эти кости не влияют, поэтому ноги не
+//		  "дёргаются" при движении машины;
+//		- поза статичная: НПС просто сидит и НЕ повторяет вращение руля,
+//		  когда ГГ поворачивает (CActor::steer_Vehicle подменяет торс на
+//		  steering_torso_ls/rs).
 
 namespace vehicle_pose
 {
@@ -314,56 +325,36 @@ void CAI_Stalker::vehicle_pose_apply()
 {
 	vehicle_pose_release();
 
-	//	ГГ переключается на steering_*_idle в CActor::attach_Vehicle уже ПОСЛЕ
-	//	посадки НПС (машина сначала сажает ГГ, потом пассажиров), а кости
-	//	считаются в следующем кадре. Поэтому позу снимаем с задержкой.
-	m_vehicle_pose_pending	= true;
-	m_vehicle_pose_time		= Device.dwTimeGlobal + 200;
-
-	//	Если ГГ ещё не в машине, снимать позу не с кого: проигрываем
-	//	steering_* из набора НПС (если они там есть), а копирование позы
-	//	оставляем в ожидании - если ГГ сядет позже, поза будет снята с него.
 	if (!vehicle_pose::source())
+	{
+		//	ГГ не в транспорте - копировать позу не с кого.
 		vehicle_pose_fallback();
+		return;
+	}
+
+	//	Машина сначала сажает ГГ (CCar::attach_Actor), и только потом
+	//	CActor::attach_Vehicle включает steering_*_idle. Снимаем позу с задержкой,
+	//	чтобы анимация посадки успела смешаться с steering_*_idle.
+	m_vehicle_pose_capture = Device.dwTimeGlobal + 400;
 }
 
-void CAI_Stalker::vehicle_pose_refresh()
+void CAI_Stalker::vehicle_pose_update()
 {
-	if (m_vehicle_pose_pending)
+	if (!m_vehicle_pose_capture)
+		return;
+
+	if (Device.dwTimeGlobal < m_vehicle_pose_capture)
+		return;
+
+	if (!vehicle_pose_capture())
 	{
-		if (Device.dwTimeGlobal < m_vehicle_pose_time)
-			return;
-
-		if (!vehicle_pose_capture())
-		{
-			//	ГГ всё ещё не в машине - попробуем позже.
-			m_vehicle_pose_time = Device.dwTimeGlobal + 500;
-			return;
-		}
-
-		m_vehicle_pose_pending = false;
+		//	ГГ всё ещё не в машине - попробуем позже.
+		m_vehicle_pose_capture = Device.dwTimeGlobal + 500;
 		return;
 	}
 
-	if (m_vehicle_pose_ids.empty())
-		return;
-
-	IKinematics* const source = vehicle_pose::source();
-	if (!source)
-		return;
-
-	u16 const source_count = source->LL_BoneCount();
-
-	for (u32 i = 0, n = (u32)m_vehicle_pose_ids.size(); i < n; ++i)
-	{
-		u16 const bone_id	= m_vehicle_pose_ids[i];
-		u16 const source_id	= m_vehicle_pose_source_ids[i];
-
-		if (source_id >= source_count || bone_id >= (u16)m_vehicle_pose_bones.size())
-			continue;
-
-		m_vehicle_pose_bones[bone_id].set(source->LL_GetBoneInstance(source_id).mTransform);
-	}
+	//	Поза снята и держится на костях НПС - больше делать нечего.
+	m_vehicle_pose_capture = 0;
 }
 
 bool CAI_Stalker::vehicle_pose_capture()
@@ -376,11 +367,6 @@ bool CAI_Stalker::vehicle_pose_capture()
 	if (!source)
 		return false;
 
-	//	Гарантируем свежую позу ГГ: поза снимается один раз (при посадке),
-	//	а кости модели ГГ считаются в кадре рендера - без этого можно было бы
-	//	зафиксировать на НПС устаревшую (стоячую) позу.
-	source->CalculateBones(TRUE);
-
 	u16 const bone_count = destination->LL_BoneCount();
 	if (!bone_count)
 		return false;
@@ -389,26 +375,27 @@ bool CAI_Stalker::vehicle_pose_capture()
 	if (!bones)
 		return false;
 
+	//	Гарантируем свежую позу ГГ: его кости считаются в кадре рендера,
+	//	иначе можно зафиксировать на НПС устаревшую (стоячую) позу.
+	source->CalculateBones(TRUE);
+
 	//	Массив позы фиксируем по размеру ДО назначения callback'ов:
 	//	перевыделение памяти сделало бы невалидными callback_param.
-	m_vehicle_pose_bones.clear();
-	m_vehicle_pose_bones.resize(bone_count, Fidentity);
+	m_vehicle_pose_bones.assign(bone_count, Fidentity);
 	m_vehicle_pose_ids.clear();
 	m_vehicle_pose_ids.reserve(bone_count);
-	m_vehicle_pose_source_ids.clear();
-	m_vehicle_pose_source_ids.reserve(bone_count);
 
 	IKinematics::accel::const_iterator I = bones->begin();
 	IKinematics::accel::const_iterator const E = bones->end();
 	for (; I != E; ++I)
 	{
-		shared_str const&	name	= I->first;
-		u16 const			bone_id	= I->second;
-
+		u16 const bone_id = I->second;
 		if (bone_id >= bone_count)
 			continue;
 
-		u16 const source_id = source->LL_BoneID(name);
+		//	Кости сопоставляются по имени: порядок костей в моделях ГГ и НПС
+		//	может отличаться.
+		u16 const source_id = source->LL_BoneID(I->first);
 		if (source_id == BI_NONE)
 			continue;
 
@@ -416,7 +403,6 @@ bool CAI_Stalker::vehicle_pose_capture()
 		destination->LL_GetBoneInstance(bone_id).set_callback(bctCustom, &vehicle_pose::bone_callback, &m_vehicle_pose_bones[bone_id], TRUE);
 
 		m_vehicle_pose_ids.push_back(bone_id);
-		m_vehicle_pose_source_ids.push_back(source_id);
 	}
 
 	if (m_vehicle_pose_ids.empty())
@@ -431,18 +417,10 @@ bool CAI_Stalker::vehicle_pose_capture()
 
 void CAI_Stalker::vehicle_pose_release()
 {
-	m_vehicle_pose_pending = false;
-	m_vehicle_pose_time = 0;
-
-	if (m_vehicle_pose_ids.empty())
-	{
-		m_vehicle_pose_bones.clear();
-		m_vehicle_pose_source_ids.clear();
-		return;
-	}
+	m_vehicle_pose_capture = 0;
 
 	IKinematics* const kinematics = Visual() ? Visual()->dcast_PKinematics() : nullptr;
-	if (kinematics)
+	if (kinematics && !m_vehicle_pose_ids.empty())
 	{
 		for (u32 i = 0, n = (u32)m_vehicle_pose_ids.size(); i < n; ++i)
 			kinematics->LL_GetBoneInstance(m_vehicle_pose_ids[i]).reset_callback();
@@ -451,7 +429,6 @@ void CAI_Stalker::vehicle_pose_release()
 	}
 
 	m_vehicle_pose_ids.clear();
-	m_vehicle_pose_source_ids.clear();
 	m_vehicle_pose_bones.clear();
 }
 
