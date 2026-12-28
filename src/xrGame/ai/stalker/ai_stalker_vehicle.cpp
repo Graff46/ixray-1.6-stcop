@@ -376,6 +376,11 @@ bool CAI_Stalker::vehicle_pose_capture()
 	if (!source)
 		return false;
 
+	//	Гарантируем свежую позу ГГ: поза снимается один раз (при посадке),
+	//	а кости модели ГГ считаются в кадре рендера - без этого можно было бы
+	//	зафиксировать на НПС устаревшую (стоячую) позу.
+	source->CalculateBones(TRUE);
+
 	u16 const bone_count = destination->LL_BoneCount();
 	if (!bone_count)
 		return false;
