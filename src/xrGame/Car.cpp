@@ -31,7 +31,7 @@
 #include "CharacterPhysicsSupport.h"
 #include "UIGameSP.h"
 
-CCar::CCar()
+CCar::CCar() : m_passengers(this)
 {
 	m_bone_trunk = BI_NONE;
 	m_bone_steer = BI_NONE;
@@ -166,7 +166,7 @@ BOOL CCar::net_Spawn(CSE_Abstract* DC)
 	PKinematics(Visual())->CalculateBones(TRUE);
 
 	//	Места пассажиров пересчитываются под новую модель/машину
-	ResetPassengerSeats();
+	m_passengers.Reset();
 
 	CPHSkeleton::Spawn(e);
 	setEnabled(TRUE);
@@ -238,7 +238,7 @@ void CCar::net_Destroy()
 
 	//	НПС-пассажиры снимаются с машины до уничтожения её физики;
 	//	восстанавливать им физику не нужно - они уничтожаются вместе с уровнем.
-	ReleaseAllPassengers();
+	m_passengers.ReleaseAll();
 
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	if (m_bone_steer != BI_NONE)
@@ -272,7 +272,7 @@ void CCar::net_Destroy()
 	m_breaking_wheels.clear();
 	m_doors.clear();
 	m_gear_ratious.clear();
-	ResetPassengerSeats();
+	m_passengers.Reset();
 	m_car_sound->Destroy();
 	CPHUpdateObject::Deactivate();
 	CPHSkeleton::RespawnInit();
@@ -502,7 +502,7 @@ void CCar::VisualUpdate(float fov)
 	m_lights.Update();
 
 	//	НПС-пассажиры едут вместе с машиной
-	UpdatePassengers();
+	m_passengers.Update();
 }
 
 void CCar::renderable_Render()
@@ -846,7 +846,7 @@ void CCar::detach_Actor()
 
 	//	НПС-пассажиры покидают машину вместе с ГГ: без водителя они
 	//	не могут ехать и не должны оставаться в салоне.
-	DetachAllPassengers();
+	m_passengers.DetachAll();
 
 	Owner()->setVisible(1);
 	CHolderCustom::detach_Actor();
@@ -912,7 +912,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	}
 
 	//	Вместе с ГГ в машину садятся стоящие рядом "свои" НПС
-	BoardNearbyStalkers();
+	m_passengers.BoardNearby();
 
 	return true;
 }
@@ -2132,7 +2132,7 @@ void CCar::CarExplode()
 	b_exploded = true;
 
 	//	НПС-пассажиры покидают машину до разрушения её физики
-	DetachAllPassengers();
+	m_passengers.DetachAll();
 
 	CExplosive::GenExplodeEvent(Position(), Fvector().set(0.f, 1.f, 0.f));
 

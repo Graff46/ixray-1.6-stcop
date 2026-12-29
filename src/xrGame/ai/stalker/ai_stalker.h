@@ -12,6 +12,7 @@
 #include "../../ObjectHandler.h"
 #include "../../AI_PhraseDialogManager.h"
 #include "../../step_manager.h"
+#include "stalker_vehicle_seat.h"
 #include "../../../xrScripts/script_export_space.h"
 
 #include "ai_stalker_state_net.h"
@@ -930,55 +931,32 @@ private:
 
 public:
 	//////////////////////////////////////////////////////////////////////////
-	//	НПС-пассажир транспорта
+	//	НПС-пассажир транспорта (см. stalker_vehicle_seat.h)
 	//////////////////////////////////////////////////////////////////////////
 private:
-	CCar*								m_vehicle		= nullptr;	// машина, в которой сидит НПС
-	u16									m_vehicle_seat	= u16(-1);	// индекс места пассажира
-	Fmatrix								m_vehicle_xform;			// мировой трансформ места (машина * кость)
-
-	//	Поза "сидит за рулём" - один раз снятая с ГГ поза, которая держится на
-	//	костях НПС костными callback'ами с overwrite (анимации НПС на эти кости
-	//	не влияют).
-	xr_vector<Fmatrix>					m_vehicle_pose_bones;		// поза (по индексу кости)
-	xr_vector<u16>						m_vehicle_pose_ids;			// кости НПС с нашим callback
-	u32									m_vehicle_pose_capture	= 0;		// 0 - не ждём; иначе время снятия позы
+	CStalkerVehicleSeat					m_vehicle_seat;
 
 public:
 	//	Посадка в машину на свободное место (или на конкретное место seat).
 	//	Отключает передвижение, анимации и физику персонажа, ставит НПС на место.
-	bool								attach_Vehicle	(CCar* car, u16 seat = u16(-1));
+	bool								attach_Vehicle	(CCar* car, u16 seat = u16(-1))	{ return m_vehicle_seat.attach(*this, car, seat); }
 	//	Высадка: возвращает НПС игровому миру (физика, передвижение, анимации).
-	void								detach_Vehicle	();
+	void								detach_Vehicle	()								{ m_vehicle_seat.detach(*this); }
 	//	Только снять регистрацию на машине, без восстановления НПС
 	//	(используется при уничтожении самого НПС).
-	void								release_Vehicle	();
-	IC	bool							in_Vehicle		() const	{ return (m_vehicle != nullptr); }
-	IC	CCar*							vehicle			() const	{ return m_vehicle; }
-	IC	u16								vehicle_seat	() const	{ return m_vehicle_seat; }
+	void								release_Vehicle	()								{ m_vehicle_seat.release(*this); }
+
+	IC	bool							in_Vehicle		() const	{ return m_vehicle_seat.active(); }
+	IC	CCar*							vehicle			() const	{ return m_vehicle_seat.car(); }
+	IC	u16								vehicle_seat	() const	{ return m_vehicle_seat.seat(); }
 
 	//	Пересчитывает мировой трансформ места и переносит на него НПС
 	//	(вызывается и из UpdateCL НПС, и из обновления машины)
-	void								update_VehicleTransform	();
+	void								update_VehicleTransform	()					{ m_vehicle_seat.update_transform(*this); }
 
 private:
-	//	Синхронизирует XFORM/ориентацию с трансформом места
-	void								apply_VehicleTransform	();
-
-	//	Синхронизирует "сетевые"/АИ-ориентации НПС (yaw модели).
-	void								sync_VehicleOrientation	(float yaw);
-
-	//	Поза "сидит за рулём" (см. ai_stalker_vehicle.cpp):
-	//	apply - запланировать снятие позы при посадке,
-	//	update - снять позу, когда ГГ сядет за руль (вызывается каждый кадр),
-	//	capture - один раз скопировать позу ГГ на кости НПС,
-	//	release - снять callback'и и вернуть НПС обычные анимации,
-	//	fallback - резерв, если ГГ не в машине: проиграть steering_* у НПС.
-	void								vehicle_pose_apply		();
-	void								vehicle_pose_update	();
-	bool								vehicle_pose_capture	();
-	void								vehicle_pose_release	();
-	void								vehicle_pose_fallback	();
+	//	Ставит НПС на уже посчитанный трансформ места (без пересчёта)
+	IC	void							apply_VehicleTransform	()					{ m_vehicle_seat.apply_transform(*this); }
 
 public:
 	DECLARE_SCRIPT_REGISTER_FUNCTION

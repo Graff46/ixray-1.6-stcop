@@ -841,7 +841,7 @@ void CAI_Stalker::UpdateCL()
 		inherited::UpdateCL();
 		//	Базовый UpdateCL пересобирает XFORM из NET_Last - возвращаем
 		//	точный трансформ места (с креном/тангажом машины).
-		XFORM().set(m_vehicle_xform);
+		apply_VehicleTransform();
 		return;
 	}
 
@@ -1081,7 +1081,7 @@ void CAI_Stalker::Think()
 void CAI_Stalker::SelectAnimation(const Fvector &view, const Fvector &move, float speed)
 {
 	//	Пассажир сидит в машине: кадры анимации не обновляем, позу держат
-	//	костные callback'и (см. vehicle_pose_* в ai_stalker_vehicle.cpp),
+	//	костные callback'и (см. CStalkerVehicleSeat в stalker_vehicle_seat.cpp),
 	//	поэтому НПС не "шагает" в салоне.
 	if (in_Vehicle())
 		return;

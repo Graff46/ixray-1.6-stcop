@@ -17,6 +17,7 @@
 #include "PHDestroyable.h"
 #include "DelayedActionFuse.h"
 #include "CarDoors.h"
+#include "CarPassengers.h"
 
 // refs
 class ENGINE_API			CBoneInstance;
@@ -588,59 +589,17 @@ public:
 
 	bool IsMyCar() const;
 
-	//////////////////////////////////////////////////////////////////////////
-	//	НПС-пассажиры
-	//////////////////////////////////////////////////////////////////////////
-public:
-	//	Место пассажира. Трансформ места хранится в локальных координатах
-	//	машины (как m_sits_transforms[0] для водителя), поэтому позиция НПС
-	//	считается точно так же, как для ГГ: XFORM_машины * трансформ места.
-	struct SPassengerSeat
-	{
-		shared_str		bone_name;					// кость места в модели машины (может быть пустой)
-		Fmatrix			xform;						// локальный трансформ места
-		CGameObject*	occupant = nullptr;			// НПС, который занимает место
+	friend class CCarPassengers;	//	доступ к m_doors (точки выхода)
 
-		SPassengerSeat() { xform.identity(); }
-	};
-
+	//////////////////////////////////////////////////////////////////////////
+	//	НПС-пассажиры (см. CarPassengers.h)
+	//////////////////////////////////////////////////////////////////////////
 private:
-	xr_vector<SPassengerSeat>	m_passenger_seats;
-	bool						m_passenger_seats_inited = false;
-
-	//	Заполняет список мест: сначала из car_definition (passenger_places /
-	//	passenger_place), иначе автоматически ищет кость-"напарник" места
-	//	водителя (seat_left -> seat_right и наоборот).
-	void						InitPassengerSeats		();
-	bool						AddPassengerSeat		(LPCSTR bone_name);
-	void						ResetPassengerSeats		();
-	//	Трансформ места водителя (driver_position/driver_direction либо
-	//	кость driver_place). Нужен для автоматического места пассажира.
-	bool						GetDriverSeatTransform	(Fmatrix& result);
+	CCarPassengers			m_passengers;
 
 public:
-	u16							PassengerSeatsCount		();
-	bool						PassengerSeatOccupied	(u16 seat);
-	CGameObject*				Passenger				(u16 seat);
-	u16							PassengerSeatOf			(CGameObject* npc);
-	u16							FirstFreePassengerSeat	();
-	bool						CanAttachPassenger		(u16 seat);
-	bool						AttachPassenger			(CGameObject* npc, u16 seat);
-	void						DetachPassenger			(CGameObject* npc);
-	void						DetachAllPassengers		();
-	//	Снять регистрацию пассажиров без восстановления НПС в мире
-	//	(используется при уничтожении машины).
-	void						ReleaseAllPassengers		();
-	Fmatrix						PassengerSeatTransform	(u16 seat);
-	Fvector						PassengerExitPosition	(u16 seat);
-	Fvector						PassengerExitDirection	(u16 seat);
-	//	Переносит всех пассажиров на их места (вызывается после обновления
-	//	трансформа машины, чтобы НПС не отставали от неё на кадр).
-	void						UpdatePassengers		();
-	//	Посадить в свободные места стоящих рядом "своих" НПС
-	//	(вызывается при посадке ГГ; отключается в engine_external.ltx ->
-	//	[gameplay]:EnableNPCCarPassengers).
-	bool						BoardNearbyStalkers		();
+	IC	CCarPassengers&	Passengers	()	{ return m_passengers; }
+
 	virtual void SyncRead(NET_Packet& Packet);
 	virtual void SyncWrite(NET_Packet& Packet);
 private:

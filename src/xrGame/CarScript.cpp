@@ -38,19 +38,19 @@ void CCar::script_register(lua_State *L)
 		.def("actor_owner",		&CCar::OwnerActor)
 		.def("IsEngineOn",		+[](CCar* car){return car->b_engine_on;})
 
-		// НПС-пассажиры
-		.def("passenger_seats_count",		+[](CCar* car) { return car->PassengerSeatsCount(); })
-		.def("passenger_seat_occupied",		+[](CCar* car, u16 seat) { return car->PassengerSeatOccupied(seat); })
+		// НПС-пассажиры (см. CarPassengers.h)
+		.def("passenger_seats_count",		+[](CCar* car) { return car->Passengers().Count(); })
+		.def("passenger_seat_occupied",		+[](CCar* car, u16 seat) { return car->Passengers().Occupied(seat); })
 		.def("first_free_passenger_seat",	+[](CCar* car)
 		{
-			u16 const seat = car->FirstFreePassengerSeat();
+			u16 const seat = car->Passengers().FirstFree();
 			return (seat == u16(-1)) ? -1 : int(seat);
 		})
-		.def("board_nearby_stalkers",		+[](CCar* car) { return car->BoardNearbyStalkers(); })
-		.def("detach_all_passengers",		+[](CCar* car) { car->DetachAllPassengers(); })
+		.def("board_nearby_stalkers",		+[](CCar* car) { return car->Passengers().BoardNearby(); })
+		.def("detach_all_passengers",		+[](CCar* car) { car->Passengers().DetachAll(); })
 		.def("passenger",					+[](CCar* car, u16 seat) -> CScriptGameObject*
 			{
-				CGameObject* object = car->Passenger(seat);
+				CGameObject* object = car->Passengers().Passenger(seat);
 				return object ? object->lua_game_object() : nullptr;
 			})
 			

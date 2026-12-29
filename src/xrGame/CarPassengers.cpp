@@ -1,22 +1,17 @@
 //	CarPassengers.cpp
-//	НПС-пассажиры для CCar.
-//
-//	Позиция НПС считается так же, как позиция ГГ: берётся трансформ места
-//	(кости) внутри модели машины и умножается на XFORM машины.
-//	Список мест задаётся в car_definition модели:
-//		passenger_places	= seat_right, seat_back_left	; список костей
-//		passenger_place		= seat_right					; одно место
-//	Если ключи не заданы, место ищется автоматически как "напарник" кости
-//	водителя (driver_place = seat_left -> seat_right).
+//	НПС-пассажиры для CCar - см. CarPassengers.h.
 
 #include "StdAfx.h"
+#include "CarPassengers.h"
+
 #include "Car.h"
+#include "CarDoors.h"
 #include "holder_custom.h"
 #include "Level.h"
-#include "../Include/xrRender/Kinematics.h"
-#include "ai/stalker/ai_stalker.h"
 #include "Actor.h"
 #include "../xrCore/EngineExternal.h"
+#include "../Include/xrRender/Kinematics.h"
+#include "ai/stalker/ai_stalker.h"
 
 namespace
 {
@@ -65,54 +60,21 @@ namespace
 	}
 };
 
-void CCar::ResetPassengerSeats()
+void CCarPassengers::Reset()
 {
-	m_passenger_seats.clear();
-	m_passenger_seats_inited = false;
+	m_seats.clear();
+	m_inited = false;
 }
 
-bool CCar::AddPassengerSeat(LPCSTR bone_name)
+void CCarPassengers::Init()
 {
-	if (!bone_name || !bone_name[0])
-		return false;
-
-	IKinematics* K = smart_cast<IKinematics*>(Visual());
-	if (!K)
-		return false;
-
-	u16 const bone_id = K->LL_BoneID(bone_name);
-	if (bone_id == BI_NONE)
-		return false;
-
-	for (SPassengerSeat const& seat : m_passenger_seats)
-	{
-		if (seat.bone_name.size() && 0 == _stricmp(*seat.bone_name, bone_name))
-			return false;
-	}
-
-	//	Используем bind-трансформ кости: он не зависит от текущей позы
-	//	машины (двери/колёса/подвеска), в отличие от живого mTransform.
-	xr_vector<Fmatrix> bind_transforms;
-	K->LL_GetBindTransform(bind_transforms);
-	if (u32(bone_id) >= u32(bind_transforms.size()))
-		return false;
-
-	SPassengerSeat seat;
-	seat.bone_name	= bone_name;
-	seat.xform		= bind_transforms[bone_id];
-	m_passenger_seats.push_back(seat);
-	return true;
-}
-
-void CCar::InitPassengerSeats()
-{
-	if (m_passenger_seats_inited)
+	if (m_inited || !m_car)
 		return;
 
-	m_passenger_seats_inited = true;
-	m_passenger_seats.clear();
+	m_inited = true;
+	m_seats.clear();
 
-	IKinematics* K = smart_cast<IKinematics*>(Visual());
+	IKinematics* K = m_car->Visual() ? m_car->Visual()->dcast_PKinematics() : nullptr;
 	if (!K)
 		return;
 
@@ -130,16 +92,16 @@ void CCar::InitPassengerSeats()
 		for (int i = 0; i < count; ++i)
 		{
 			_GetItem(list, i, buffer);
-			AddPassengerSeat(buffer);
+			AddSeat(buffer);
 		}
 	}
 
 	if (ini->line_exist("car_definition", "passenger_place"))
-		AddPassengerSeat(ini->r_string("car_definition", "passenger_place"));
+		AddSeat(ini->r_string("car_definition", "passenger_place"));
 
-	if (!m_passenger_seats.empty())
+	if (!m_seats.empty())
 	{
-		Msg("* [%s]: passenger seats: %u (defined in car_definition)", cName().c_str(), u32(m_passenger_seats.size()));
+		Msg("* [%s]: passenger seats: %u (defined in car_definition)", m_car->cName().c_str(), u32(m_seats.size()));
 		return;
 	}
 
@@ -148,9 +110,9 @@ void CCar::InitPassengerSeats()
 	{
 		shared_str const driver_bone = ini->r_string("car_definition", "driver_place");
 		string64		 mirror_name;
-		if (MakeMirrorBoneName(*driver_bone, mirror_name) && AddPassengerSeat(mirror_name))
+		if (MakeMirrorBoneName(*driver_bone, mirror_name) && AddSeat(mirror_name))
 		{
-			Msg("* [%s]: passenger seats: 1 (auto, bone %s)", cName().c_str(), mirror_name);
+			Msg("* [%s]: passenger seats: 1 (auto, bone %s)", m_car->cName().c_str(), mirror_name);
 			return;
 		}
 	}
@@ -159,23 +121,59 @@ void CCar::InitPassengerSeats()
 	//	   отражённого по поперечной оси машины (X). Так пассажирское место
 	//	   есть у любой машины, даже если в её модели нет отдельной кости.
 	Fmatrix driver_xform;
-	if (!GetDriverSeatTransform(driver_xform))
+	if (!DriverSeatTransform(driver_xform))
 		return;
 
 	driver_xform.c.x = -driver_xform.c.x;
 	if (_abs(driver_xform.c.x) < 0.1f)	//	место водителя по центру
 		driver_xform.c.x = 0.45f;
 
-	SPassengerSeat seat;
+	SSeat seat;
 	seat.xform = driver_xform;
-	m_passenger_seats.push_back(seat);
+	m_seats.push_back(seat);
 
-	Msg("* [%s]: passenger seats: 1 (auto, mirrored driver transform)", cName().c_str());
+	Msg("* [%s]: passenger seats: 1 (auto, mirrored driver transform)", m_car->cName().c_str());
 }
 
-bool CCar::GetDriverSeatTransform(Fmatrix& result)
+bool CCarPassengers::AddSeat(LPCSTR bone_name)
 {
-	IKinematics* K = smart_cast<IKinematics*>(Visual());
+	if (!m_car || !bone_name || !bone_name[0])
+		return false;
+
+	IKinematics* K = m_car->Visual() ? m_car->Visual()->dcast_PKinematics() : nullptr;
+	if (!K)
+		return false;
+
+	u16 const bone_id = K->LL_BoneID(bone_name);
+	if (bone_id == BI_NONE)
+		return false;
+
+	for (SSeat const& seat : m_seats)
+	{
+		if (seat.bone_name.size() && 0 == _stricmp(*seat.bone_name, bone_name))
+			return false;
+	}
+
+	//	Используем bind-трансформ кости: он не зависит от текущей позы
+	//	машины (двери/колёса/подвеска), в отличие от живого mTransform.
+	xr_vector<Fmatrix> bind_transforms;
+	K->LL_GetBindTransform(bind_transforms);
+	if (u32(bone_id) >= u32(bind_transforms.size()))
+		return false;
+
+	SSeat seat;
+	seat.bone_name	= bone_name;
+	seat.xform		= bind_transforms[bone_id];
+	m_seats.push_back(seat);
+	return true;
+}
+
+bool CCarPassengers::DriverSeatTransform(Fmatrix& result)
+{
+	if (!m_car)
+		return false;
+
+	IKinematics* K = m_car->Visual() ? m_car->Visual()->dcast_PKinematics() : nullptr;
 	if (!K)
 		return false;
 
@@ -221,112 +219,112 @@ bool CCar::GetDriverSeatTransform(Fmatrix& result)
 	return true;
 }
 
-u16 CCar::PassengerSeatsCount()
+u16 CCarPassengers::Count()
 {
-	InitPassengerSeats();
-	return u16(m_passenger_seats.size());
+	Init();
+	return u16(m_seats.size());
 }
 
-bool CCar::PassengerSeatOccupied(u16 seat)
+bool CCarPassengers::Occupied(u16 seat)
 {
-	InitPassengerSeats();
-	if (u32(seat) >= u32(m_passenger_seats.size()))
+	Init();
+	if (u32(seat) >= u32(m_seats.size()))
 		return false;
 
-	return (m_passenger_seats[seat].occupant != nullptr);
+	return (m_seats[seat].occupant != nullptr);
 }
 
-CGameObject* CCar::Passenger(u16 seat)
+CGameObject* CCarPassengers::Passenger(u16 seat)
 {
-	InitPassengerSeats();
-	if (u32(seat) >= u32(m_passenger_seats.size()))
+	Init();
+	if (u32(seat) >= u32(m_seats.size()))
 		return nullptr;
 
-	return m_passenger_seats[seat].occupant;
+	return m_seats[seat].occupant;
 }
 
-u16 CCar::PassengerSeatOf(CGameObject* npc)
+u16 CCarPassengers::SeatOf(CGameObject* npc)
 {
 	if (!npc)
 		return u16(-1);
 
-	InitPassengerSeats();
-	for (u16 i = 0; i < (u16)m_passenger_seats.size(); ++i)
+	Init();
+	for (u16 i = 0; i < (u16)m_seats.size(); ++i)
 	{
-		if (m_passenger_seats[i].occupant == npc)
+		if (m_seats[i].occupant == npc)
 			return i;
 	}
 
 	return u16(-1);
 }
 
-u16 CCar::FirstFreePassengerSeat()
+u16 CCarPassengers::FirstFree()
 {
-	InitPassengerSeats();
-	for (u16 i = 0; i < (u16)m_passenger_seats.size(); ++i)
+	Init();
+	for (u16 i = 0; i < (u16)m_seats.size(); ++i)
 	{
-		if (!m_passenger_seats[i].occupant)
+		if (!m_seats[i].occupant)
 			return i;
 	}
 
 	return u16(-1);
 }
 
-bool CCar::CanAttachPassenger(u16 seat)
+bool CCarPassengers::CanAttach(u16 seat)
 {
-	if (b_exploded || CPHDestroyable::Destroyed())
+	if (!m_car || m_car->b_exploded || m_car->Destroyed())
 		return false;
 
-	InitPassengerSeats();
-	if (u32(seat) >= u32(m_passenger_seats.size()))
+	Init();
+	if (u32(seat) >= u32(m_seats.size()))
 		return false;
 
-	return (m_passenger_seats[seat].occupant == nullptr);
+	return (m_seats[seat].occupant == nullptr);
 }
 
-bool CCar::AttachPassenger(CGameObject* npc, u16 seat)
+bool CCarPassengers::Attach(CGameObject* npc, u16 seat)
 {
-	if (!npc || !CanAttachPassenger(seat))
+	if (!npc || !CanAttach(seat))
 		return false;
 
-	m_passenger_seats[seat].occupant = npc;
+	m_seats[seat].occupant = npc;
 	return true;
 }
 
-void CCar::DetachPassenger(CGameObject* npc)
+void CCarPassengers::Detach(CGameObject* npc)
 {
-	u16 const seat = PassengerSeatOf(npc);
+	u16 const seat = SeatOf(npc);
 	if (seat == u16(-1))
 		return;
 
-	m_passenger_seats[seat].occupant = nullptr;
+	m_seats[seat].occupant = nullptr;
 }
 
-void CCar::DetachAllPassengers()
+void CCarPassengers::DetachAll()
 {
-	if (!m_passenger_seats_inited)
+	if (!m_inited)
 		return;
 
-	for (u16 i = 0; i < (u16)m_passenger_seats.size(); ++i)
+	for (u16 i = 0; i < (u16)m_seats.size(); ++i)
 	{
-		CGameObject* npc = m_passenger_seats[i].occupant;
+		CGameObject* npc = m_seats[i].occupant;
 		if (!npc)
 			continue;
 
 		//	Сначала освобождаем место, чтобы detach_Vehicle не рекурсировал
-		m_passenger_seats[i].occupant = nullptr;
+		m_seats[i].occupant = nullptr;
 
 		if (CAI_Stalker* stalker = smart_cast<CAI_Stalker*>(npc))
 			stalker->detach_Vehicle();
 	}
 }
 
-void CCar::ReleaseAllPassengers()
+void CCarPassengers::ReleaseAll()
 {
-	if (!m_passenger_seats_inited)
+	if (!m_inited)
 		return;
 
-	for (SPassengerSeat& seat : m_passenger_seats)
+	for (SSeat& seat : m_seats)
 	{
 		CGameObject* npc = seat.occupant;
 		seat.occupant = nullptr;
@@ -339,37 +337,43 @@ void CCar::ReleaseAllPassengers()
 	}
 }
 
-Fmatrix CCar::PassengerSeatTransform(u16 seat)
+Fmatrix CCarPassengers::SeatTransform(u16 seat)
 {
-	InitPassengerSeats();
-	if (u32(seat) >= u32(m_passenger_seats.size()))
+	Init();
+	if (u32(seat) >= u32(m_seats.size()))
 	{
 		Fmatrix result;
 		result.identity();
 		return result;
 	}
 
-	return m_passenger_seats[seat].xform;
+	return m_seats[seat].xform;
 }
 
-Fvector CCar::PassengerExitPosition(u16 seat)
+Fvector CCarPassengers::ExitPosition(u16 seat)
 {
-	InitPassengerSeats();
+	Init();
 
-	Fvector				result = Position();
-	if (u32(seat) >= u32(m_passenger_seats.size()))
+	Fvector result;
+	result.set(0.f, 0.f, 0.f);
+
+	if (!m_car)
+		return result;
+
+	result.set(m_car->Position());
+	if (u32(seat) >= u32(m_seats.size()))
 		return result;
 
 	//	Мировая позиция места пассажира
 	Fmatrix seat_xform;
-	seat_xform.mul_43(XFORM(), m_passenger_seats[seat].xform);
+	seat_xform.mul_43(m_car->XFORM(), m_seats[seat].xform);
 
 	//	Ищем ближайшую дверь машины – её точка выхода рассчитана для ГГ
 	//	и гарантированно находится вне корпуса.
 	float	best_distance = flt_max;
 	bool	found = false;
 
-	for (xr_map<u16, CCarDoor>::iterator i = m_doors.begin(); i != m_doors.end(); ++i)
+	for (xr_map<u16, CCarDoor>::iterator i = m_car->m_doors.begin(); i != m_car->m_doors.end(); ++i)
 	{
 		Fvector exit_position;
 		i->second.GetExitPosition(exit_position);
@@ -388,29 +392,36 @@ Fvector CCar::PassengerExitPosition(u16 seat)
 
 	//	Дверей нет – отходим в сторону от центра машины
 	result.set(seat_xform.c);
-	result.mad(OutwardDirection(XFORM().c, seat_xform.c, XFORM().i), 1.0f);
+	result.mad(OutwardDirection(m_car->XFORM().c, seat_xform.c, m_car->XFORM().i), 1.0f);
 	return result;
 }
 
-Fvector CCar::PassengerExitDirection(u16 seat)
+Fvector CCarPassengers::ExitDirection(u16 seat)
 {
-	InitPassengerSeats();
+	Init();
+
+	if (!m_car)
+	{
+		Fvector north;
+		north.set(0.f, 0.f, 1.f);
+		return north;
+	}
 
 	Fmatrix seat_xform;
-	if (seat < m_passenger_seats.size())
-		seat_xform.mul_43(XFORM(), m_passenger_seats[seat].xform);
+	if (u32(seat) < u32(m_seats.size()))
+		seat_xform.mul_43(m_car->XFORM(), m_seats[seat].xform);
 	else
-		seat_xform.set(XFORM());
+		seat_xform.set(m_car->XFORM());
 
-	return OutwardDirection(XFORM().c, seat_xform.c, XFORM().i);
+	return OutwardDirection(m_car->XFORM().c, seat_xform.c, m_car->XFORM().i);
 }
 
-void CCar::UpdatePassengers()
+void CCarPassengers::Update()
 {
-	if (!m_passenger_seats_inited)
+	if (!m_inited)
 		return;
 
-	for (SPassengerSeat& seat : m_passenger_seats)
+	for (SSeat& seat : m_seats)
 	{
 		if (!seat.occupant)
 			continue;
@@ -420,9 +431,9 @@ void CCar::UpdatePassengers()
 	}
 }
 
-bool CCar::BoardNearbyStalkers()
+bool CCarPassengers::BoardNearby()
 {
-	if (b_exploded || CPHDestroyable::Destroyed())
+	if (!m_car || m_car->b_exploded || m_car->Destroyed())
 		return false;
 
 	if (EngineExternal()[EEngineExternalGame::EnableNPCCarPassengers] == false)
@@ -432,11 +443,11 @@ bool CCar::BoardNearbyStalkers()
 	if (!IsGameTypeSingle())
 		return false;
 
-	if (FirstFreePassengerSeat() == u16(-1))
+	if (FirstFree() == u16(-1))
 		return false;
 
 	//	Радиус, в котором пешие НПС считаются "рядом с машиной"
-	float const		board_distance	= 8.f;
+	float const			board_distance	= 8.f;
 	CEntityAlive* const	actor			= Actor();
 	bool				boarded			= false;
 
@@ -452,19 +463,19 @@ bool CCar::BoardNearbyStalkers()
 		if (stalker->in_Vehicle())
 			continue;
 
-		if (stalker->Position().distance_to(Position()) > board_distance)
+		if (stalker->Position().distance_to(m_car->Position()) > board_distance)
 			continue;
 
 		//	в машину садятся только "свои"
 		if (actor && stalker->is_relation_enemy(actor))
 			continue;
 
-		if (!stalker->attach_Vehicle(this))
+		if (!stalker->attach_Vehicle(m_car))
 			continue;
 
 		boarded = true;
 
-		if (FirstFreePassengerSeat() == u16(-1))
+		if (FirstFree() == u16(-1))
 			break;
 	}
 
