@@ -3,7 +3,8 @@
 //	НПС на месте пассажира в машине (CCar).
 //////////////////////////////////////////////////////////////////////////
 //	Класс держит всё состояние "НПС в транспорте": машину и место, мировой
-//	трансформ места и снятую с ГГ позу "сидит за рулём".
+//	трансформ места и позу "сидит за рулём" (родные steering_*_idle модели
+//	НПС, а если их в наборе нет - поза, снятая с ГГ).
 //	CAI_Stalker только владеет этим объектом и вызывает его из UpdateCL и
 //	из хуков net_Destroy/Die, а внешние вызовы (скрипты, машина) идут через
 //	тонкие обёртки CAI_Stalker::attach_Vehicle/detach_Vehicle/...
@@ -35,12 +36,14 @@ public:
 	IC	u16			seat			() const	{ return m_seat; }
 
 private:
-	//	Поза "сидит за рулём" (копия позы ГГ, см. stalker_vehicle_seat.cpp)
+	//	Поза "сидит за рулём" (см. stalker_vehicle_seat.cpp):
+	//	сначала пробуем родные анимации модели НПС (steering_*_idle), а если их
+	//	в наборе нет - копируем позу ГГ.
 	void			pose_apply		(CAI_Stalker& stalker);
+	bool			pose_play_native(CAI_Stalker& stalker);
 	void			pose_update		(CAI_Stalker& stalker);
 	bool			pose_capture	(CAI_Stalker& stalker);
 	void			pose_release	(CAI_Stalker& stalker);
-	void			pose_fallback	(CAI_Stalker& stalker);
 
 	//	Синхронизация "сетевых"/АИ-ориентаций НПС с машиной
 	void			sync_orientation(CAI_Stalker& stalker, float yaw);
@@ -51,9 +54,9 @@ private:
 	u16					m_seat			= u16(-1);		// индекс места пассажира
 	Fmatrix				m_xform;						// мировой трансформ места (машина * кость)
 
-	//	Поза "сидит за рулём" - один раз снятая с ГГ поза, которая держится на
-	//	костях НПС костными callback'ами с overwrite (анимации НПС на эти кости
-	//	не влияют).
+	//	Копия позы ГГ (резервный путь, если у модели НПС нет steering_*_idle):
+	//	один раз снятая поза, которая держится на костях НПС костными
+	//	callback'ами с overwrite (анимации НПС на эти кости не влияют).
 	xr_vector<Fmatrix>	m_pose_bones;					// поза (по индексу кости)
 	xr_vector<u16>		m_pose_ids;						// кости НПС с нашим callback
 	u32					m_pose_capture	= 0;			// 0 - не ждём; иначе время снятия позы

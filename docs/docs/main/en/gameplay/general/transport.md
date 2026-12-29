@@ -224,12 +224,22 @@ car:detach_all_passengers()          -- make all passengers leave
 ```
 
 ### NPC pose inside the vehicle
-The actor sits in the `steering_torso_idle` / `steering_legs_idle` pose, but
-those motions exist only in the actor's animation set - NPC models do not have
-them. So the pose is not played but **copied once**: every stalker model shares
-the same skeleton (`bip01_*`), and the actor's pose is transferred to the NPC
-bones through bone callbacks with the `overwrite` flag. The NPC's own animations
-no longer affect those bones, therefore:
+The actor sits in the `steering_torso_idle` / `steering_legs_idle` pose
+(see `CActor::attach_Vehicle` and `CActor::steer_Vehicle`). An NPC passenger gets
+that pose as follows:
+
+1. If the NPC model's animation set contains the same motions
+   (`steering_legs_idle`, `steering_torso_idle`), the engine simply plays them -
+   exactly like the actor behind the wheel. The pose is evaluated by the regular
+   animation system, and the NPC does not repeat the wheel rotation because
+   `steering_torso_ls/rs` are never played for it.
+2. If the NPC model lacks those motions (the usual case - the actor and NPC
+   animation sets differ), the pose is **copied once**: every stalker model
+   shares the same skeleton (`bip01_*`), and the actor's pose is transferred to
+   the NPC bones through bone callbacks with the `overwrite` flag. The NPC's own
+   animations no longer affect those bones.
+
+In both cases:
 
 * the NPC sits exactly like the actor behind the wheel (hands on the wheel,
   legs bent);
@@ -237,9 +247,7 @@ no longer affect those bones, therefore:
 * the pose is static - the NPC simply sits and does **not** repeat the wheel
   rotation when the actor steers.
 
-If the actor is not in the vehicle (the NPC was boarded by a script), there is
-no pose to copy - the engine then tries to play `steering_legs_idle` /
-`steering_torso_idle` from the NPC's own animation set, and if they are missing
-the NPC keeps its normal pose. If the actor boards later, the pose is still
-copied from him. On exit the bone callbacks are removed and the NPC returns to
-its normal animations.
+If the actor is not in the vehicle (the NPC was boarded by a script) and the
+model has no native motions either, the NPC keeps its normal pose. If the actor
+boards later, the pose is still copied from him. On exit the bone callbacks are
+removed and the NPC returns to its normal animations.

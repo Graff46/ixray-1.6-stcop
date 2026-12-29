@@ -76,22 +76,7 @@ namespace vehicle_pose
 
 		return actor->Visual() ? actor->Visual()->dcast_PKinematics() : nullptr;
 	}
-
-	//	Резервный вариант (ГГ не в транспорте): пробуем проиграть те же
-	//	движения, что играет ГГ. Если в наборе анимаций модели НПС их нет,
-	//	ID_Cycle_Safe вернёт пустой MotionID и ничего не произойдёт.
-	void fallback_cycle(IKinematicsAnimated* kinematics, LPCSTR name)
-	{
-		if (!kinematics || !name)
-			return;
-
-		MotionID const motion = kinematics->ID_Cycle_Safe(name);
-		if (!motion)
-			return;
-
-		kinematics->PlayCycle(motion);
-	}
-}
+}
 
 bool CStalkerVehicleSeat::attach(CAI_Stalker& stalker, CCar* car, u16 seat)
 {
@@ -312,29 +297,73 @@ void CStalkerVehicleSeat::reset()
 //	Поза "сидит за рулём"
 //////////////////////////////////////////////////////////////////////////
 //	ГГ, сидя в машине, играет steering_torso_idle и steering_legs_idle
-//	(см. CActor::attach_Vehicle в ActorVehicle.cpp). Эти движения есть только
-//	в наборе анимаций модели ГГ (actors\stalker_hero\stalker_hero_1.ogf), у
-//	моделей НПС их нет - проиграть их НПС нельзя.
+//	(см. CActor::attach_Vehicle в ActorVehicle.cpp и CActor::steer_Vehicle в
+//	ActorAnimation.cpp).
 //
-//	Поэтому поза не проигрывается, а один раз КОПИРУЕТСЯ: скелет у всех
-//	моделей сталкеров один и тот же (bip01_*), поэтому матрицы костей в
-//	пространстве модели совпадают. Мы снимаем позу ГГ (он сидит в
-//	steering_*_idle) и записываем её в кости НПС через костные callback'и с
-//	флагом overwrite:
+//	Дальше два пути, в порядке предпочтения:
+//
+//	1. Родные анимации модели НПС (pose_play_native). Если в наборе анимаций
+//	   НПС есть те же steering_*_idle, мы просто проигрываем их - так же, как
+//	   это делает ГГ за рулём. Ничего больше не нужно: позу считает обычная
+//	   анимация, а вращение руля НПС не повторяет, потому что
+//	   steering_torso_ls/rs здесь никто не проигрывает.
+//	   MotionID привязан к набору анимаций конкретной модели, поэтому ID из
+//	   m_vehicle_anims ГГ напрямую использовать нельзя - движения ищутся по
+//	   именам в наборе самого НПС.
+//
+//	2. Копия позы ГГ. Если таких анимаций в модели НПС нет, поза один раз
+//	   КОПИРУЕТСЯ: скелет у всех моделей сталкеров один и тот же (bip01_*),
+//	   поэтому матрицы костей в пространстве модели совпадают. Мы снимаем
+//	   позу ГГ (он сидит в steering_*_idle) и записываем её в кости НПС через
+//	   костные callback'и с флагом overwrite:
 //		- анимации самого НПС на эти кости не влияют, поэтому ноги не
 //		  "дёргаются" при движении машины;
 //		- поза статичная: НПС просто сидит и НЕ повторяет вращение руля,
 //		  когда ГГ поворачивает (CActor::steer_Vehicle подменяет торс на
 //		  steering_torso_ls/rs).
 
+bool CStalkerVehicleSeat::pose_play_native(CAI_Stalker& stalker)
+{
+	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!kinematics)
+		return false;
+
+	//	Имена движений ищем в наборе анимаций самого НПС: MotionID из
+	//	m_vehicle_anims ГГ принадлежит другому визуалу и здесь невалиден.
+	MotionID const legs	= kinematics->ID_Cycle_Safe("steering_legs_idle");
+	MotionID const torso	= kinematics->ID_Cycle_Safe("steering_torso_idle");
+
+	if (!legs || !torso)
+	{
+		//	В наборе анимаций модели НПС таких движений нет.
+		return false;
+	}
+
+	//	PlayCycle сам определяет партицию по описанию движения и закрывает
+	//	старые циклы этой партиции (bMixIn = FALSE), поэтому прежняя анимация
+	//	(например, ходьба, из-за которой ноги "дёргались") больше не играет.
+	kinematics->PlayCycle(legs, FALSE);
+	kinematics->PlayCycle(torso, FALSE);
+
+	Msg("* [%s]: seated pose from native steering_*_idle animations", stalker.cName().c_str());
+	return true;
+}
+
 void CStalkerVehicleSeat::pose_apply(CAI_Stalker& stalker)
 {
 	pose_release(stalker);
 
+	//	1. Если модель НПС умеет steering_*_idle - просто проигрываем их.
+	if (pose_play_native(stalker))
+		return;
+
+	//	2. Иначе копируем позу ГГ (см. ниже).
 	if (!vehicle_pose::source())
 	{
-		//	ГГ не в транспорте - копировать позу не с кого.
-		pose_fallback(stalker);
+		//	ГГ не в транспорте - копировать позу не с кого: НПС останется в
+		//	своей обычной позе. Если ГГ сядет за руль позже, поза всё равно
+		//	будет снята (см. pose_update).
+		Msg("* [%s]: no seated pose yet (actor is not in a vehicle)", stalker.cName().c_str());
 		return;
 	}
 
@@ -418,6 +447,8 @@ bool CStalkerVehicleSeat::pose_capture(CAI_Stalker& stalker)
 	}
 
 	destination->CalculateBones_Invalidate();
+
+	Msg("* [%s]: seated pose copied from the actor (%u bones)", stalker.cName().c_str(), u32(m_pose_ids.size()));
 	return true;
 }
 
@@ -438,12 +469,3 @@ void CStalkerVehicleSeat::pose_release(CAI_Stalker& stalker)
 	m_pose_bones.clear();
 }
 
-void CStalkerVehicleSeat::pose_fallback(CAI_Stalker& stalker)
-{
-	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
-	if (!kinematics)
-		return;
-
-	vehicle_pose::fallback_cycle(kinematics, "steering_legs_idle");
-	vehicle_pose::fallback_cycle(kinematics, "steering_torso_idle");
-}
