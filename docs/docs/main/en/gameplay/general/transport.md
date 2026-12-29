@@ -224,30 +224,23 @@ car:detach_all_passengers()          -- make all passengers leave
 ```
 
 ### NPC pose inside the vehicle
-The actor sits in the `steering_torso_idle` / `steering_legs_idle` pose
-(see `CActor::attach_Vehicle` and `CActor::steer_Vehicle`). An NPC passenger gets
-that pose as follows:
-
-1. If the NPC model's animation set contains the same motions
-   (`steering_legs_idle`, `steering_torso_idle`), the engine simply plays them -
-   exactly like the actor behind the wheel. The pose is evaluated by the regular
-   animation system, and the NPC does not repeat the wheel rotation because
-   `steering_torso_ls/rs` are never played for it.
-2. If the NPC model lacks those motions (the usual case - the actor and NPC
-   animation sets differ), the pose is **copied once**: every stalker model
-   shares the same skeleton (`bip01_*`), and the actor's pose is transferred to
-   the NPC bones through bone callbacks with the `overwrite` flag. The NPC's own
-   animations no longer affect those bones.
-
-In both cases:
+An NPC passenger gets the "behind the wheel" pose the same way the actor does:
+the engine looks up `steering_legs_idle` and `steering_torso_idle` in the NPC
+model's own animation set and plays them (exactly what `CActor::attach_Vehicle`
+does for the actor). Therefore:
 
 * the NPC sits exactly like the actor behind the wheel (hands on the wheel,
   legs bent);
-* the legs no longer twitch while the car is moving;
-* the pose is static - the NPC simply sits and does **not** repeat the wheel
-  rotation when the actor steers.
+* the previous animation (e.g. walking) is closed on those partitions, so the
+  legs no longer twitch while the car is moving;
+* the NPC does not repeat the wheel rotation: `steering_torso_ls` /
+  `steering_torso_rs` (played by the actor while steering) are never started
+  for the passenger.
 
-If the actor is not in the vehicle (the NPC was boarded by a script) and the
-model has no native motions either, the NPC keeps its normal pose. If the actor
-boards later, the pose is still copied from him. On exit the bone callbacks are
-removed and the NPC returns to its normal animations.
+The NPC animation manager does not run inside the vehicle
+(`CAI_Stalker::SelectAnimation` updates nothing), so nothing overrides the pose;
+on exit animations are restored (`reinit` + `assign_bone_callbacks`).
+
+If the NPC model lacks those motions, the NPC keeps its normal pose - a warning
+is printed to the log on boarding:
+`! [name]: model has no steering_*_idle motions - NPC will stand on the seat`.

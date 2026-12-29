@@ -1,3 +1,4 @@
+//////////////////////////////////////////////////////////////////////////
 //	stalker_vehicle_seat.cpp
 //	НПС на месте пассажира в машине - см. stalker_vehicle_seat.h.
 //
@@ -5,14 +6,15 @@
 //		- занимает свободное место пассажира в машине;
 //		- отключает ИИ-передвижение (movement().enable_movement(false));
 //		- уничтожает физический character (НПС перестаёт сталкиваться с миром);
-//		- отключает анимации (анимации не обновляются, костные колбэки снимаются);
-//		- ставит НПС на место пассажира так же, как ГГ: XFORM_машины * трансформ места;
-//		- снимает с ГГ позу "сидит за рулём" и держит её на костях НПС.
+//		- проигрывает позу "сидит за рулём" (steering_*_idle) и отключает
+//		  анимационный менеджер НПС, чтобы он её не перебивал;
+//		- ставит НПС на место пассажира так же, как ГГ: XFORM_машины * трансформ места.
 //
 //	Высадка:
 //		- возвращает физический character и ставит НПС в точку выхода;
 //		- восстанавливает ориентацию, анимации и ИИ-передвижение, чтобы НПС
 //		  снова полноценно работал в игровом мире.
+//////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
 
@@ -29,12 +31,9 @@
 #include "../../movement_manager.h"
 #include "../../stalker_movement_manager_smart_cover.h"
 #include "../../stalker_animation_manager.h"
-#include "../../Inventory.h"
 #include "../../Level.h"
-#include "../../Actor.h"
 #include "../../../xrCore/EngineExternal.h"
 
-#include "../../../Include/xrRender/Kinematics.h"
 #include "../../../Include/xrRender/KinematicsAnimated.h"
 
 namespace
@@ -52,31 +51,11 @@ namespace
 		flat.normalize_safe();
 		return atan2f(flat.x, flat.z);
 	}
+
+	//	Партиции, на которых играет поза "сидит за рулём": та же пара, что в
+	//	наборе анимаций ГГ (steering_torso_idle - торс, steering_legs_idle - ноги).
+	LPCSTR	const seated_partitions[]	= { "legs", "torso" };
 }
-
-namespace vehicle_pose
-{
-	//	Параметр callback'а - матрица кости в пространстве модели.
-	void _BCL bone_callback(CBoneInstance* bone)
-	{
-		Fmatrix* const target = static_cast<Fmatrix*>(bone->callback_param());
-		if (!target)
-			return;
-
-		bone->mTransform.set(*target);
-	}
-
-	//	Источник позы - ГГ, сидящий в транспорте. Если ГГ не в машине,
-	//	копировать нечего.
-	IKinematics* source()
-	{
-		CActor* const actor = Actor();
-		if (!actor || !actor->g_Alive() || !actor->Holder())
-			return nullptr;
-
-		return actor->Visual() ? actor->Visual()->dcast_PKinematics() : nullptr;
-	}
-}
 
 bool CStalkerVehicleSeat::attach(CAI_Stalker& stalker, CCar* car, u16 seat)
 {
@@ -135,22 +114,19 @@ bool CStalkerVehicleSeat::attach(CAI_Stalker& stalker, CCar* car, u16 seat)
 	if (movement_control)
 		movement_control->gcontact_HealthLost = 0.f;
 
-	//	4. Отключаем анимации: костные колбэки (повороты головы/торса) и
-	//	   обновление анимаций в UpdateCL (см. SelectAnimation/UpdateCL).
+	//	4. Отключаем анимационный менеджер НПС: костные колбэки (повороты
+	//	   головы/торса) снимаются, а SelectAnimation в машине ничего не
+	//	   обновляет - иначе он каждый кадр перебивал бы позу сидя.
 	stalker.animation().remove_bone_callbacks();
-
-	//	Не даём анимации стартовать заново: обнуляем накопленные состояния.
 	stalker.animation().clear_script_animations();
 
 	//	5. Ставим НПС на место пассажира
 	update_transform(stalker);
 	stalker.spatial_move();
 
-	//	6. Поза "сидит за рулём". НПС не играет свои анимации (см.
-	//	   SelectAnimation), поэтому модель оставалась стоять, а анимация
-	//	   ходьбы продолжала прокручиваться и ноги "дёргались". Поза с ГГ
-	//	   снимается один раз и жёстко держится на костях НПС.
-	pose_apply(stalker);
+	//	6. Поза "сидит за рулём" - те же steering_*_idle, что играет ГГ
+	//	   (см. CActor::attach_Vehicle в ActorVehicle.cpp).
+	play_seated_animations(stalker);
 
 	Msg("* [%s]: boarded vehicle [%s], seat %u", stalker.cName().c_str(), car->cName().c_str(), u32(seat));
 	return true;
@@ -162,9 +138,6 @@ void CStalkerVehicleSeat::release(CAI_Stalker& stalker)
 		return;
 
 	CCar* const car = m_car;
-
-	//	Снимаем позу сидя: кости снова должны считаться из анимаций.
-	pose_release(stalker);
 
 	reset();
 
@@ -231,9 +204,9 @@ void CStalkerVehicleSeat::detach(CAI_Stalker& stalker)
 	stalker.movement().set_desirable_speed	(0.f);
 	stalker.movement().clear_path			();
 
-	//	Позу сидя снимаем до reinit/assign_bone_callbacks, иначе наш callback
-	//	(с overwrite) переживёт возврат НПС в мир и модель останется сидеть.
-	pose_release(stalker);
+	//	Позу сидя останавливаем до reinit/assign_bone_callbacks, иначе НПС
+	//	на мгновение останется сидеть уже вне машины.
+	stop_seated_animations(stalker);
 
 	stalker.animation().reinit();
 	stalker.animation().assign_bone_callbacks();
@@ -254,9 +227,6 @@ void CStalkerVehicleSeat::update_transform(CAI_Stalker& stalker)
 
 	stalker.NET_Last.p_pos.set(m_xform.c);
 	sync_orientation(stalker, direction_yaw(m_xform.k, stalker.NET_Last.o_model));
-
-	//	Поза сидя снимается один раз (когда ГГ сядет за руль).
-	pose_update(stalker);
 }
 
 void CStalkerVehicleSeat::apply_transform(CAI_Stalker& stalker)
@@ -296,176 +266,52 @@ void CStalkerVehicleSeat::reset()
 //////////////////////////////////////////////////////////////////////////
 //	Поза "сидит за рулём"
 //////////////////////////////////////////////////////////////////////////
-//	ГГ, сидя в машине, играет steering_torso_idle и steering_legs_idle
-//	(см. CActor::attach_Vehicle в ActorVehicle.cpp и CActor::steer_Vehicle в
-//	ActorAnimation.cpp).
+//	ГГ за рулём проигрывает steering_legs_idle и steering_torso_idle
+//	(см. CActor::attach_Vehicle в ActorVehicle.cpp). Делаем ровно то же самое
+//	для НПС: движения ищутся по именам в наборе анимаций самой модели НПС
+//	(MotionID из m_vehicle_anims ГГ принадлежит другому визуалу и здесь
+//	невалиден), и проигрываются на её кинематике.
 //
-//	Дальше два пути, в порядке предпочтения:
+//	PlayCycle сам определяет партицию по описанию движения и при bMixIn = FALSE
+//	закрывает старые циклы этой партиции, поэтому прежняя ходьба (из-за которой
+//	ноги "дёргались") больше не играет. steering_torso_ls/rs (поворот руля ГГ)
+//	для НПС никто не проигрывает, поэтому руль пассажир не повторяет.
 //
-//	1. Родные анимации модели НПС (pose_play_native). Если в наборе анимаций
-//	   НПС есть те же steering_*_idle, мы просто проигрываем их - так же, как
-//	   это делает ГГ за рулём. Ничего больше не нужно: позу считает обычная
-//	   анимация, а вращение руля НПС не повторяет, потому что
-//	   steering_torso_ls/rs здесь никто не проигрывает.
-//	   MotionID привязан к набору анимаций конкретной модели, поэтому ID из
-//	   m_vehicle_anims ГГ напрямую использовать нельзя - движения ищутся по
-//	   именам в наборе самого НПС.
-//
-//	2. Копия позы ГГ. Если таких анимаций в модели НПС нет, поза один раз
-//	   КОПИРУЕТСЯ: скелет у всех моделей сталкеров один и тот же (bip01_*),
-//	   поэтому матрицы костей в пространстве модели совпадают. Мы снимаем
-//	   позу ГГ (он сидит в steering_*_idle) и записываем её в кости НПС через
-//	   костные callback'и с флагом overwrite:
-//		- анимации самого НПС на эти кости не влияют, поэтому ноги не
-//		  "дёргаются" при движении машины;
-//		- поза статичная: НПС просто сидит и НЕ повторяет вращение руля,
-//		  когда ГГ поворачивает (CActor::steer_Vehicle подменяет торс на
-//		  steering_torso_ls/rs).
+//	Треки обновляются сами: CKinematics::CalculateBones -> OnCalculateBones ->
+//	UpdateTracks. Анимационный менеджер НПС в машине не работает (см.
+//	CAI_Stalker::SelectAnimation), поэтому позу он не перебивает.
 
-bool CStalkerVehicleSeat::pose_play_native(CAI_Stalker& stalker)
+void CStalkerVehicleSeat::play_seated_animations(CAI_Stalker& stalker)
 {
 	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
 	if (!kinematics)
-		return false;
+		return;
 
-	//	Имена движений ищем в наборе анимаций самого НПС: MotionID из
-	//	m_vehicle_anims ГГ принадлежит другому визуалу и здесь невалиден.
-	MotionID const legs	= kinematics->ID_Cycle_Safe("steering_legs_idle");
+	//	ID_Cycle_Safe, а не ID_Cycle: если в наборе анимаций модели НПС таких
+	//	движений нет, PlayCycle(LPCSTR) уронил бы игру через Debug.fatal.
+	MotionID const legs		= kinematics->ID_Cycle_Safe("steering_legs_idle");
 	MotionID const torso	= kinematics->ID_Cycle_Safe("steering_torso_idle");
 
 	if (!legs || !torso)
 	{
-		//	В наборе анимаций модели НПС таких движений нет.
-		return false;
+		Msg("! [%s]: model has no steering_*_idle motions - NPC will stand on the seat", stalker.cName().c_str());
+		return;
 	}
 
-	//	PlayCycle сам определяет партицию по описанию движения и закрывает
-	//	старые циклы этой партиции (bMixIn = FALSE), поэтому прежняя анимация
-	//	(например, ходьба, из-за которой ноги "дёргались") больше не играет.
-	kinematics->PlayCycle(legs, FALSE);
-	kinematics->PlayCycle(torso, FALSE);
-
-	Msg("* [%s]: seated pose from native steering_*_idle animations", stalker.cName().c_str());
-	return true;
+	kinematics->PlayCycle(legs,		FALSE);
+	kinematics->PlayCycle(torso,	FALSE);
 }
 
-void CStalkerVehicleSeat::pose_apply(CAI_Stalker& stalker)
+void CStalkerVehicleSeat::stop_seated_animations(CAI_Stalker& stalker)
 {
-	pose_release(stalker);
-
-	//	1. Если модель НПС умеет steering_*_idle - просто проигрываем их.
-	if (pose_play_native(stalker))
+	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!kinematics)
 		return;
 
-	//	2. Иначе копируем позу ГГ (см. ниже).
-	if (!vehicle_pose::source())
+	for (u32 i = 0; i < sizeof(seated_partitions) / sizeof(seated_partitions[0]); ++i)
 	{
-		//	ГГ не в транспорте - копировать позу не с кого: НПС останется в
-		//	своей обычной позе. Если ГГ сядет за руль позже, поза всё равно
-		//	будет снята (см. pose_update).
-		Msg("* [%s]: no seated pose yet (actor is not in a vehicle)", stalker.cName().c_str());
-		return;
+		u16 const part = kinematics->LL_PartID(seated_partitions[i]);
+		if (part != BI_NONE)
+			kinematics->LL_CloseCycle(part);
 	}
-
-	//	Машина сначала сажает ГГ (CCar::attach_Actor), и только потом
-	//	CActor::attach_Vehicle включает steering_*_idle. Снимаем позу с задержкой,
-	//	чтобы анимация посадки успела смешаться с steering_*_idle.
-	m_pose_capture = Device.dwTimeGlobal + 400;
 }
-
-void CStalkerVehicleSeat::pose_update(CAI_Stalker& stalker)
-{
-	if (!m_pose_capture)
-		return;
-
-	if (Device.dwTimeGlobal < m_pose_capture)
-		return;
-
-	if (!pose_capture(stalker))
-	{
-		//	ГГ всё ещё не в машине - попробуем позже.
-		m_pose_capture = Device.dwTimeGlobal + 500;
-		return;
-	}
-
-	//	Поза снята и держится на костях НПС - больше делать нечего.
-	m_pose_capture = 0;
-}
-
-bool CStalkerVehicleSeat::pose_capture(CAI_Stalker& stalker)
-{
-	IKinematics* const destination = stalker.Visual() ? stalker.Visual()->dcast_PKinematics() : nullptr;
-	if (!destination)
-		return false;
-
-	IKinematics* const source = vehicle_pose::source();
-	if (!source)
-		return false;
-
-	u16 const bone_count = destination->LL_BoneCount();
-	if (!bone_count)
-		return false;
-
-	IKinematics::accel* const bones = destination->LL_Bones();
-	if (!bones)
-		return false;
-
-	//	Гарантируем свежую позу ГГ: его кости считаются в кадре рендера,
-	//	иначе можно зафиксировать на НПС устаревшую (стоячую) позу.
-	source->CalculateBones(TRUE);
-
-	//	Массив позы фиксируем по размеру ДО назначения callback'ов:
-	//	перевыделение памяти сделало бы невалидными callback_param.
-	m_pose_bones.assign(bone_count, Fidentity);
-	m_pose_ids.clear();
-	m_pose_ids.reserve(bone_count);
-
-	IKinematics::accel::const_iterator I = bones->begin();
-	IKinematics::accel::const_iterator const E = bones->end();
-	for (; I != E; ++I)
-	{
-		u16 const bone_id = I->second;
-		if (bone_id >= bone_count)
-			continue;
-
-		//	Кости сопоставляются по имени: порядок костей в моделях ГГ и НПС
-		//	может отличаться.
-		u16 const source_id = source->LL_BoneID(I->first);
-		if (source_id == BI_NONE)
-			continue;
-
-		m_pose_bones[bone_id].set(source->LL_GetBoneInstance(source_id).mTransform);
-		destination->LL_GetBoneInstance(bone_id).set_callback(bctCustom, &vehicle_pose::bone_callback, &m_pose_bones[bone_id], TRUE);
-
-		m_pose_ids.push_back(bone_id);
-	}
-
-	if (m_pose_ids.empty())
-	{
-		m_pose_bones.clear();
-		return false;
-	}
-
-	destination->CalculateBones_Invalidate();
-
-	Msg("* [%s]: seated pose copied from the actor (%u bones)", stalker.cName().c_str(), u32(m_pose_ids.size()));
-	return true;
-}
-
-void CStalkerVehicleSeat::pose_release(CAI_Stalker& stalker)
-{
-	m_pose_capture = 0;
-
-	IKinematics* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematics() : nullptr;
-	if (kinematics && !m_pose_ids.empty())
-	{
-		for (u32 i = 0, n = (u32)m_pose_ids.size(); i < n; ++i)
-			kinematics->LL_GetBoneInstance(m_pose_ids[i]).reset_callback();
-
-		kinematics->CalculateBones_Invalidate();
-	}
-
-	m_pose_ids.clear();
-	m_pose_bones.clear();
-}
-
