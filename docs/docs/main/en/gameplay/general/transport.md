@@ -241,6 +241,14 @@ The NPC animation manager does not run inside the vehicle
 (`CAI_Stalker::SelectAnimation` updates nothing), so nothing overrides the pose;
 on exit animations are restored (`reinit` + `assign_bone_callbacks`).
 
-If the NPC model lacks those motions, the NPC keeps its normal pose - a warning
-is printed to the log on boarding:
-`! [name]: model has no steering_*_idle motions - NPC will stand on the seat`.
+If the NPC model's animation set lacks those motions, the engine adopts the
+actor model's motion container into it: the container is already loaded (the
+actor model loaded it), so only a reference is added and the bone motions are
+matched by bone names (`bone_motions` are rebuilt for the NPC skeleton). Every
+stalker model shares the same skeleton (`bip01_*`), so the actor's pose lands on
+any NPC model correctly, regardless of that model's own animation set.
+
+As a safety net: if the motions are still not found, or the `legs`/`torso`
+partition index in the NPC model does not match the one stored in the motion,
+the pose is skipped (the NPC keeps its normal pose) and a warning with the NPC
+name is printed to the log.

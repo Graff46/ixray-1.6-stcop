@@ -32,6 +32,7 @@
 #include "../../stalker_movement_manager_smart_cover.h"
 #include "../../stalker_animation_manager.h"
 #include "../../Level.h"
+#include "../../Actor.h"
 #include "../../../xrCore/EngineExternal.h"
 
 #include "../../../Include/xrRender/KinematicsAnimated.h"
@@ -52,9 +53,42 @@ namespace
 		return atan2f(flat.x, flat.z);
 	}
 
-	//	Партиции, на которых играет поза "сидит за рулём": та же пара, что в
-	//	наборе анимаций ГГ (steering_torso_idle - торс, steering_legs_idle - ноги).
-	LPCSTR	const seated_partitions[]	= { "legs", "torso" };
+	//	Движения позы "сидит за рулём" (те же, что играет ГГ) и их партиции.
+	LPCSTR	const seated_motions[]		= { "steering_legs_idle",	"steering_torso_idle" };
+	LPCSTR	const seated_partitions[]	= { "legs",					"torso" };
+	constexpr u32 SEATED_MOTIONS_COUNT = sizeof(seated_motions) / sizeof(seated_motions[0]);
+
+	//	Путь OMF-контейнера без расширения: ProcessOmfFiles сам добавляет ".omf".
+	bool omf_path_without_extension(const shared_motions& motions, string_path& result)
+	{
+		result[0] = 0;
+
+		LPCSTR const id = *motions.id();
+		if (!id || !id[0])
+			return false;
+
+		xr_strcpy(result, id);
+
+		u32 const length = xr_strlen(result);
+		if (length <= 4 || 0 != _stricmp(result + length - 4, ".omf"))
+			return false;	//	движения лежат не в OMF - подселить нельзя
+
+		result[length - 4] = 0;
+		return true;
+	}
+
+	//	Движение должно попадать на ту же партицию, что и в модели-источнике:
+	//	LL_PlayCycle берёт кости партиции с этим номером из m_Partition модели
+	//	НПС, и при другом порядке партиций анимировались бы не те кости.
+	bool part_matches(IKinematicsAnimated* kinematics, MotionID motion, LPCSTR part_name)
+	{
+		CMotionDef* const def = kinematics->LL_GetMotionDef(motion);
+		if (!def)
+			return false;
+
+		u16 const part = kinematics->LL_PartID(part_name);
+		return (part != BI_NONE) && (part == def->bone_or_part);
+	}
 }
 
 bool CStalkerVehicleSeat::attach(CAI_Stalker& stalker, CCar* car, u16 seat)
@@ -272,6 +306,13 @@ void CStalkerVehicleSeat::reset()
 //	(MotionID из m_vehicle_anims ГГ принадлежит другому визуалу и здесь
 //	невалиден), и проигрываются на её кинематике.
 //
+//	Если в модели НПС этих движений нет, в её набор анимаций подселяется
+//	OMF-контейнер модели ГГ (append_motion_from_path). Контейнер уже загружен
+//	движком, поэтому файл не перечитывается: добавится лишь ссылка на него, а
+//	bone_motions пересоберутся по именам костей НПС. Движения в контейнере
+//	адресуются по именам костей, поэтому на одинаковом скелете (bip01_*)
+//	анимация ГГ ложится на модель НПС корректно.
+//
 //	PlayCycle сам определяет партицию по описанию движения и при bMixIn = FALSE
 //	закрывает старые циклы этой партиции, поэтому прежняя ходьба (из-за которой
 //	ноги "дёргались") больше не играет. steering_torso_ls/rs (поворот руля ГГ)
@@ -281,24 +322,104 @@ void CStalkerVehicleSeat::reset()
 //	UpdateTracks. Анимационный менеджер НПС в машине не работает (см.
 //	CAI_Stalker::SelectAnimation), поэтому позу он не перебивает.
 
+namespace
+{
+bool find_seated_motions(CAI_Stalker& stalker, MotionID& legs, MotionID& torso)
+{
+	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!kinematics)
+		return false;
+
+	legs	= kinematics->ID_Cycle_Safe(seated_motions[0]);
+	torso	= kinematics->ID_Cycle_Safe(seated_motions[1]);
+
+	if (!legs || !torso)
+		return false;
+
+	if (!part_matches(kinematics, legs, seated_partitions[0]) || !part_matches(kinematics, torso, seated_partitions[1]))
+	{
+		Msg("! [%s]: steering_*_idle motions do not match the model partitions - seated pose skipped", stalker.cName().c_str());
+		return false;
+	}
+
+	return true;
+}
+
+bool adopt_actor_motions(CAI_Stalker& stalker)
+{
+	CActor* const actor = Actor();
+	if (!actor || !actor->Visual())
+		return false;
+
+	IKinematicsAnimated* const source		= actor->Visual()->dcast_PKinematicsAnimated();
+	IKinematicsAnimated* const destination	= stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
+	if (!source || !destination)
+		return false;
+
+	//	Ищем, в каком OMF-контейнере модели ГГ лежат нужные движения.
+	u16 adopted[SEATED_MOTIONS_COUNT] = {};
+	u32 adopted_count = 0;
+
+	for (u32 i = 0; i < SEATED_MOTIONS_COUNT; ++i)
+	{
+		MotionID const motion = source->ID_Cycle_Safe(seated_motions[i]);
+		if (!motion)
+			continue;
+
+		u16 const slot = motion.slot;
+
+		bool already = false;
+		for (u32 j = 0; j < adopted_count; ++j)
+			already = already || (adopted[j] == slot);
+
+		if (already)
+			continue;
+
+		string_path omf;
+		if (!omf_path_without_extension(source->LL_MotionsSlot(slot), omf))
+			continue;
+
+		//	Контейнер уже загружен движком (его грузила модель ГГ), поэтому
+		//	append_motion_from_path не читает файл, а добавляет ссылку в набор
+		//	анимаций НПС и пересобирает bone_motions по именам костей НПС.
+		destination->append_motion_from_path(stalker.cName().c_str(), omf);
+
+		adopted[adopted_count++] = slot;
+	}
+
+	if (!adopted_count)
+		return false;
+
+	Msg("* [%s]: adopted the actor's motion container for the seated pose", stalker.cName().c_str());
+	return true;
+}
+}	//	namespace
+
 void CStalkerVehicleSeat::play_seated_animations(CAI_Stalker& stalker)
 {
+	MotionID legs, torso;
+
+	if (!find_seated_motions(stalker, legs, torso))
+	{
+		//	В наборе анимаций модели НПС нужных движений нет - подселяем
+		//	контейнер движений модели ГГ (скелет у сталкеров один и тот же).
+		stalker.animation().reinit();
+
+		if (!adopt_actor_motions(stalker) || !find_seated_motions(stalker, legs, torso))
+		{
+			Msg("! [%s]: no steering_*_idle motions for the seated pose - NPC will stand on the seat", stalker.cName().c_str());
+			return;
+		}
+	}
+
 	IKinematicsAnimated* const kinematics = stalker.Visual() ? stalker.Visual()->dcast_PKinematicsAnimated() : nullptr;
 	if (!kinematics)
 		return;
 
-	//	ID_Cycle_Safe, а не ID_Cycle: если в наборе анимаций модели НПС таких
-	//	движений нет, PlayCycle(LPCSTR) уронил бы игру через Debug.fatal.
-	MotionID const legs		= kinematics->ID_Cycle_Safe("steering_legs_idle");
-	MotionID const torso	= kinematics->ID_Cycle_Safe("steering_torso_idle");
-
-	if (!legs || !torso)
-	{
-		Msg("! [%s]: model has no steering_*_idle motions - NPC will stand on the seat", stalker.cName().c_str());
-		return;
-	}
-
-	kinematics->PlayCycle(legs,		FALSE);
+	//	Как у ГГ в CActor::attach_Vehicle: PlayCycle сам определяет партицию по
+	//	описанию движения и при bMixIn = FALSE закрывает старые циклы партиции,
+	//	поэтому прежняя ходьба больше не играет.
+	kinematics->PlayCycle(legs,	FALSE);
 	kinematics->PlayCycle(torso,	FALSE);
 }
 
