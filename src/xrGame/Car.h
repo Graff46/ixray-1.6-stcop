@@ -17,6 +17,7 @@
 #include "PHDestroyable.h"
 #include "DelayedActionFuse.h"
 #include "CarDoors.h"
+#include "CarPassengers.h"
 
 // refs
 class ENGINE_API			CBoneInstance;
@@ -587,6 +588,18 @@ public:
 	CInventory* GetInventory() { return &CInventoryOwner::inventory(); }
 
 	bool IsMyCar() const;
+
+	friend class CCarPassengers;	//	доступ к m_doors (точки выхода)
+
+	//////////////////////////////////////////////////////////////////////////
+	//	НПС-пассажиры (см. CarPassengers.h)
+	//////////////////////////////////////////////////////////////////////////
+private:
+	CCarPassengers			m_passengers;
+
+public:
+	IC	CCarPassengers&	Passengers	()	{ return m_passengers; }
+
 	virtual void SyncRead(NET_Packet& Packet);
 	virtual void SyncWrite(NET_Packet& Packet);
 private:

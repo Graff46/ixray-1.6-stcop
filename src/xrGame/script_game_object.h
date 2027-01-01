@@ -926,6 +926,7 @@ public:
 			//Car
 			CScriptGameObject* GetAttachedVehicle();
 			void				AttachVehicle(CScriptGameObject* veh, bool bForce = false);
+			void				AttachVehicleToSeat(CScriptGameObject* veh, u16 seat);
 			void				DetachVehicle(bool bForce = false);
 
 			u32 PlayHudMotion(LPCSTR M, bool bMixIn, u32 state);

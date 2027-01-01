@@ -78,6 +78,7 @@ void CActor::attach_Vehicle(CHolderCustom* vehicle)
 	CStepManager::on_animation_start(MotionID(), 0);
 
 	this->callback(GameObject::eAttachVehicle)(car->lua_game_object());
+	m_holder->cast_game_object()->callback(GameObject::eAttachVehicle)(car->lua_game_object());
 }
 
 void CActor::detach_Vehicle()
@@ -103,6 +104,7 @@ void CActor::detach_Vehicle()
 
 	car->PPhysicsShell()->SplitterHolderActivate();
 	m_holder->detach_Actor();
+	CHolderCustom* lh = m_holder;
 
 	character_physics_support()->movement()->SetPosition(m_holder->ExitPosition());
 	character_physics_support()->movement()->SetVelocity(m_holder->ExitVelocity());
@@ -122,6 +124,7 @@ void CActor::detach_Vehicle()
 
 	SetWeaponHideState(INV_STATE_BLOCK_ALL, false);
 	this->callback(GameObject::eDetachVehicle)(car->lua_game_object());
+	lh->cast_game_object()->callback(GameObject::eDetachVehicle)(car->lua_game_object());
 }
 
 bool CActor::use_Vehicle(CHolderCustom* object)

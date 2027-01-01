@@ -12,6 +12,7 @@
 #include "../../ObjectHandler.h"
 #include "../../AI_PhraseDialogManager.h"
 #include "../../step_manager.h"
+#include "stalker_vehicle_seat.h"
 #include "../../../xrScripts/script_export_space.h"
 
 #include "ai_stalker_state_net.h"
@@ -102,6 +103,7 @@ class CWeaponShotEffector;
 struct SBoneProtections;
 class CDangerLocation;
 class CRestrictedObject;
+class CCar;
 
 class CAI_Stalker : 
 	public CCustomMonster, 
@@ -926,6 +928,35 @@ public:
 
 private:
 	ignored_touched_objects_type		m_ignored_touched_objects;
+
+public:
+	//////////////////////////////////////////////////////////////////////////
+	//	НПС-пассажир транспорта (см. stalker_vehicle_seat.h)
+	//////////////////////////////////////////////////////////////////////////
+private:
+	CStalkerVehicleSeat					m_vehicle_seat;
+
+public:
+	//	Посадка в машину на свободное место (или на конкретное место seat).
+	//	Отключает передвижение, анимации и физику персонажа, ставит НПС на место.
+	bool								attach_Vehicle	(CCar* car, u16 seat = u16(-1))	{ return m_vehicle_seat.attach(*this, car, seat); }
+	//	Высадка: возвращает НПС игровому миру (физика, передвижение, анимации).
+	void								detach_Vehicle	()								{ m_vehicle_seat.detach(*this); }
+	//	Только снять регистрацию на машине, без восстановления НПС
+	//	(используется при уничтожении самого НПС).
+	void								release_Vehicle	()								{ m_vehicle_seat.release(*this); }
+
+	IC	bool							in_Vehicle		() const	{ return m_vehicle_seat.active(); }
+	IC	CCar*							vehicle			() const	{ return m_vehicle_seat.car(); }
+	IC	u16								vehicle_seat	() const	{ return m_vehicle_seat.seat(); }
+
+	//	Пересчитывает мировой трансформ места и переносит на него НПС
+	//	(вызывается и из UpdateCL НПС, и из обновления машины)
+	void								update_VehicleTransform	()					{ m_vehicle_seat.update_transform(*this); }
+
+private:
+	//	Ставит НПС на уже посчитанный трансформ места (без пересчёта)
+	IC	void							apply_VehicleTransform	()					{ m_vehicle_seat.apply_transform(*this); }
 
 public:
 	DECLARE_SCRIPT_REGISTER_FUNCTION

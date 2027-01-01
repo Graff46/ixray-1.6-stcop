@@ -490,6 +490,11 @@ void CAI_Stalker::reload			(LPCSTR section)
 
 void CAI_Stalker::Die				(CObject* who)
 {
+	//	НПС, погибший в машине, должен быть высажен: иначе он останется
+	//	без физики и без возможности корректно упасть/быть обысканным.
+	if (in_Vehicle())
+		detach_Vehicle();
+
 	movement().on_death				( );
 
 	notify_on_wounded_or_killed		(who);
@@ -750,6 +755,10 @@ BOOL CAI_Stalker::net_Spawn			(CSE_Abstract* DC)
 
 void CAI_Stalker::net_Destroy()
 {
+	//	НПС уничтожается - восстанавливать ему физику не нужно,
+	//	достаточно освободить место в машине.
+	release_Vehicle();
+
 	inherited::net_Destroy();
 	CInventoryOwner::net_Destroy();
 	m_pPhysics_support->in_NetDestroy();
@@ -823,6 +832,18 @@ void CAI_Stalker::UpdateCL()
 	PROF_EVENT("stalker/client_update")
 	VERIFY2(PPhysicsShell() || getEnabled(), *cName());
 
+	//	НПС-пассажир: ИИ, анимации и физика персонажа отключены, позицию
+	//	задаёт место в машине. Базовый UpdateCL всё равно нужен - он двигает
+	//	spatial/AI-локацию и обновляет "сетевые" данные объекта.
+	if (in_Vehicle())
+	{
+		update_VehicleTransform();
+		inherited::UpdateCL();
+		//	Базовый UpdateCL пересобирает XFORM из NET_Last - возвращаем
+		//	точный трансформ места (с креном/тангажом машины).
+		apply_VehicleTransform();
+		return;
+	}
 
 	if (g_Alive())
 	{
@@ -918,13 +939,17 @@ void CAI_Stalker::shedule_Update(u32 DT)
 	PROF_EVENT("CAI_Stalker::shedule_Update")
 		VERIFY2(getEnabled() || PPhysicsShell(), *cName());
 
-#if USE_OLD_OBJECT_PLANNER
-	if (!CObjectHandler::planner().initialized())
-#else
-	if (!m_planner->GoapPlanner.GetCurrentAction() && OnServer())
-#endif
+	//	НПС-пассажир не должен стрелять/перезаряжаться, пока сидит в машине
+	if (!in_Vehicle())
 	{
-		update_object_handler();
+#if USE_OLD_OBJECT_PLANNER
+		if (!CObjectHandler::planner().initialized())
+#else
+		if (!m_planner->GoapPlanner.GetCurrentAction() && OnServer())
+#endif
+		{
+			update_object_handler();
+		}
 	}
 	//	if (Position().distance_to(Level().CurrentEntity()->Position()) <= 50.f)
 	//		Msg				("[%6d][SH][%s]",Device.dwTimeGlobal,*cName());
@@ -1032,6 +1057,11 @@ void CAI_Stalker::spawn_supplies	()
 
 void CAI_Stalker::Think()
 {
+	//	НПС-пассажир не думает: ни планировщик, ни менеджер движения
+	//	не должны менять его состояние, пока он сидит в машине.
+	if (in_Vehicle())
+		return;
+
 	u32 update_delta = Device.dwTimeGlobal - m_dwLastUpdateTime;
 
 	try
@@ -1050,6 +1080,12 @@ void CAI_Stalker::Think()
 
 void CAI_Stalker::SelectAnimation(const Fvector &view, const Fvector &move, float speed)
 {
+	//	Пассажир сидит в машине: кадры анимации не обновляем, позу держат
+	//	костные callback'и (см. CStalkerVehicleSeat в stalker_vehicle_seat.cpp),
+	//	поэтому НПС не "шагает" в салоне.
+	if (in_Vehicle())
+		return;
+
 	if (!Device.Paused())
 		animation().update();
 }

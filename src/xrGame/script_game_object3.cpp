@@ -38,6 +38,7 @@
 #include "eatable_item.h"
 #include "Legacy/StalkerPlanner/stalker_planner.h"
 #include "level_path_manager.h"
+#include "Car.h"
 #include "game_path_manager.h"		  
 #include "holder_custom.h"
 #include "WeaponMagazinedWGrenade.h"
@@ -145,6 +146,44 @@ void CScriptGameObject::AttachVehicle(CScriptGameObject* veh, bool bForce)
 		{
 			ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot be cast to CHolderCustom!");
 		}
+		return;
+	}
+
+	//	НПС-пассажир: сажаем на первое свободное место в машине
+	if (CAI_Stalker* stalker = object().cast_stalker())
+	{
+		CCar* car = veh ? veh->object().cast_car() : nullptr;
+		if (car != nullptr)
+		{
+			if (!stalker->attach_Vehicle(car))
+				ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot attach stalker to the vehicle (no free seat or NPC passengers are disabled)!");
+		}
+		else
+		{
+			ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot be cast to CCar!");
+		}
+	}
+}
+
+void CScriptGameObject::AttachVehicleToSeat(CScriptGameObject* veh, u16 seat)
+{
+	CAI_Stalker* stalker = object().cast_stalker();
+	if (stalker == nullptr)
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot be cast to CAI_Stalker!");
+		return;
+	}
+
+	CCar* car = veh ? veh->object().cast_car() : nullptr;
+	if (car == nullptr)
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot be cast to CCar!");
+		return;
+	}
+
+	if (!stalker->attach_Vehicle(car, seat))
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CGameObject : cannot attach stalker to the vehicle seat!");
 	}
 }
 
@@ -153,18 +192,28 @@ void CScriptGameObject::DetachVehicle(bool bForce)
 	if (CActor* actor = object().cast_actor())
 	{
 		actor->use_HolderEx(nullptr, bForce);
+		return;
+	}
+
+	if (CAI_Stalker* stalker = object().cast_stalker())
+	{
+		stalker->detach_Vehicle();
 	}
 }
 
 CScriptGameObject* CScriptGameObject::GetAttachedVehicle()
 {
-	CActor* actor = object().cast_actor();
-	if (actor == nullptr)
+	CHolderCustom* H = nullptr;
+
+	if (CActor* actor = object().cast_actor())
 	{
-		return 0;
+		H = actor->Holder();
+	}
+	else if (CAI_Stalker* stalker = object().cast_stalker())
+	{
+		H = stalker->vehicle();
 	}
 
-	CHolderCustom* H = actor->Holder();
 	if (H == nullptr)
 	{
 		return 0;
