@@ -844,10 +844,6 @@ void CCar::detach_Actor()
 {
 	if (!Owner()) return;
 
-	//	НПС-пассажиры покидают машину вместе с ГГ: без водителя они
-	//	не могут ехать и не должны оставаться в салоне.
-	m_passengers.DetachAll();
-
 	Owner()->setVisible(1);
 	CHolderCustom::detach_Actor();
 	PPhysicsShell()->remove_ObjectContactCallback(ActorObstacleCallback);
@@ -910,9 +906,6 @@ bool CCar::attach_Actor(CGameObject* actor)
 		CUICarPanel& Panel = CurrentGameUI()->UIMainIngameWnd->CarPanel();
 		Panel.Show(true);
 	}
-
-	//	Вместе с ГГ в машину садятся стоящие рядом "свои" НПС
-	m_passengers.BoardNearby();
 
 	return true;
 }

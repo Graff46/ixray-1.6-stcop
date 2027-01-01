@@ -46,7 +46,6 @@ void CCar::script_register(lua_State *L)
 			u16 const seat = car->Passengers().FirstFree();
 			return (seat == u16(-1)) ? -1 : int(seat);
 		})
-		.def("board_nearby_stalkers",		+[](CCar* car) { return car->Passengers().BoardNearby(); })
 		.def("detach_all_passengers",		+[](CCar* car) { car->Passengers().DetachAll(); })
 		.def("passenger",					+[](CCar* car, u16 seat) -> CScriptGameObject*
 			{
